@@ -389,6 +389,9 @@ code.copy { cursor: copy; }
 .pill.guessed:hover { opacity: 1; }
 /* A guessed value (like a city from an area code): faded and italic until you set it. */
 .guessed-text { opacity: 0.6; font-style: italic; }
+/* A saved city in the table: plain text until hovered, then click to change it. */
+.city-btn { background: none; border: 0; border-radius: 6px; padding: 1px 4px; margin: -1px -4px; font: inherit; color: inherit; text-align: left; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.city-btn:hover { background: var(--surface-2); }
 
 .tag-chip {
   display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;

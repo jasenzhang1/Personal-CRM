@@ -33,6 +33,7 @@ import { formatBirthday, formatDate, isoDate, isValidBirthday } from '@/lib/date
 import { shrinkImage } from '@/lib/image';
 import { inferCircle } from '@/lib/relationship';
 import { guessCity } from '@/lib/location';
+import { canonicalCity, KNOWN_CITIES } from '@/lib/cities';
 import { keepName } from '@/db/names';
 import { activitySummary, loadScores, logInteraction, removeRanking, setPlacement, setScoreByHand } from '@/db/ranking';
 import { describeScoreInfo, type ScoreInfo } from '@/lib/ranking';
@@ -147,7 +148,7 @@ export function PersonPage() {
     setError(null);
     const patch: PersonPatch = {
       name: form.name.trim(), nickname: blank(form.nickname), phone: blank(form.phone), email: blank(form.email), birthday: b,
-      company: blank(form.company), title: blank(form.title), city: blank(form.city), how_met: blank(form.how_met), met_on: blank(form.met_on),
+      company: blank(form.company), title: blank(form.title), city: blank(canonicalCity(form.city)), how_met: blank(form.how_met), met_on: blank(form.met_on),
       notes: blank(form.notes), closeness: form.closeness, follow_up: form.follow_up, last_contacted: blank(form.last_contacted),
       priority: form.priority, deal_value: value, next_step: blank(form.next_step), next_step_on: blank(form.next_step_on),
       circle: form.circle, photo: form.photo, status: 'reviewed',
@@ -520,8 +521,8 @@ export function PersonPage() {
               </span>
             )}
             <datalist id="city-suggestions">
-              {(citySuggestions ?? []).map((c) => (
-                <option key={c.city} value={c.city} />
+              {[...new Set([...(citySuggestions ?? []).map((c) => c.city), ...KNOWN_CITIES])].map((c) => (
+                <option key={c} value={c} />
               ))}
             </datalist>
             <input className="input" value={form.company} onChange={(e) => set('company', e.target.value)} placeholder="Company" aria-label="Company" />

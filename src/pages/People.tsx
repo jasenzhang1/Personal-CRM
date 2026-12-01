@@ -7,6 +7,7 @@ import { CIRCLES, circleInfo, SOURCE_LABELS, type Circle } from '@/lib/constants
 import { describeScoreInfo } from '@/lib/ranking';
 import { inferCircle } from '@/lib/relationship';
 import { guessCity } from '@/lib/location';
+import { canonicalCity, searchCities } from '@/lib/cities';
 import { loadScores, setScoreByHand } from '@/db/ranking';
 import { nameReviewList } from '@/db/names';
 import { photoStatus } from '@/db/photos';
@@ -120,29 +121,44 @@ function usePlusPopup() {
   return { open, setOpen, pos, box, btn, toggle };
 }
 
-/** The "+" in a Location cell, for someone with no city yet: their guess first, then cities you've used, or type a new one. */
-function CityAdder({ person, guess, allCities, onSet }: { person: PersonListRow; guess: string | null; allCities: string[]; onSet: (city: string) => void }) {
+/**
+ * A Location cell's picker. With no city yet it's a "+" (like Tags) offering their guess first;
+ * with a city, click the city to change or clear it. Suggests cities you've used, then a built-in
+ * list (src/lib/cities.ts), and anything else can be typed.
+ */
+function CityPicker({ person, guess, usedCities, onSet }: { person: PersonListRow; guess: string | null; usedCities: string[]; onSet: (city: string) => void }) {
   const { open, setOpen, pos, box, btn, toggle } = usePlusPopup();
+  const current = person.city ?? '';
   const [q, setQ] = useState('');
   const query = q.trim();
-  const pool = guess ? [guess, ...allCities.filter((c) => c.toLowerCase() !== guess.toLowerCase())] : allCities;
-  const options = pool.filter((c) => c.toLowerCase().includes(query.toLowerCase())).slice(0, 8);
-  const exists = pool.some((c) => c.toLowerCase() === query.toLowerCase());
+  const options = searchCities(query, [...(guess ? [guess] : []), ...usedCities]);
+  const typed = query ? canonicalCity(query) : '';
+  const exists = !typed || options.some((c) => c.toLowerCase() === typed.toLowerCase());
   const set = (c: string) => {
-    onSet(c);
-    setQ('');
+    if (c !== current) onSet(c);
     setOpen(false);
+  };
+  const openIt = () => {
+    setQ(current);
+    toggle();
   };
   return (
     <span className="tag-adder" ref={box}>
-      <button type="button" className="tag-plus" ref={btn} onClick={toggle} aria-label={`Add a location for ${person.name}`} title="Add a location">
-        +
-      </button>
+      {current ? (
+        <button type="button" className="city-btn" ref={btn} onClick={openIt} title="Change location">
+          {current}
+        </button>
+      ) : (
+        <button type="button" className="tag-plus" ref={btn} onClick={openIt} aria-label={`Add a location for ${person.name}`} title="Add a location">
+          +
+        </button>
+      )}
       {open && (
         <span className="tag-pop card" style={pos ?? undefined} role="dialog" aria-label={`Location for ${person.name}`}>
           <input
             className="input"
             autoFocus
+            onFocus={(e) => e.currentTarget.select()}
             placeholder="Search or type a city…"
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -150,22 +166,28 @@ function CityAdder({ person, guess, allCities, onSet }: { person: PersonListRow;
               if (e.key === 'Escape') setOpen(false);
               if (e.key === 'Enter' && query) {
                 e.preventDefault();
-                set(options.find((o) => o.toLowerCase() === query.toLowerCase()) ?? query);
+                set(options.find((o) => o.toLowerCase() === typed.toLowerCase()) ?? typed);
               }
             }}
           />
           {options.map((c) => (
             <button key={c} type="button" className="tag-option" onClick={() => set(c)}>
               📍 {c}
-              {c === guess && <span className="small muted"> (guessed)</span>}
+              {c === guess && <span className="small muted">&nbsp;(guessed)</span>}
+              {c === current && <span className="small muted">&nbsp;(current)</span>}
             </button>
           ))}
-          {query && !exists && (
-            <button type="button" className="tag-option create" onClick={() => set(query)}>
-              + Set “{query}”
+          {!exists && (
+            <button type="button" className="tag-option create" onClick={() => set(typed)}>
+              + Set “{typed}”
             </button>
           )}
-          {!options.length && !query && <span className="small muted">Type the city they live in, like Los Angeles, CA.</span>}
+          {current && (
+            <button type="button" className="tag-option" onClick={() => set('')}>
+              ✕ Clear location
+            </button>
+          )}
+          {!options.length && !query && <span className="small muted">Type the city they live in, like Pasadena, CA.</span>}
         </span>
       )}
     </span>
@@ -443,23 +465,20 @@ export function People() {
     email: { label: 'Email', mobileLabel: '✉️', width: 'minmax(160px, 1.5fr)', min: 160, sortValue: (r) => r.email?.toLowerCase() ?? null, render: (r) => (r.email ? <a href={`mailto:${r.email}`}>{r.email}</a> : null) },
     company: { label: 'Company', mobileLabel: '🏢', width: 'minmax(120px, 1.2fr)', min: 120, sortValue: (r) => r.company?.toLowerCase() ?? null, render: (r) => r.company || null },
     city: { label: 'Location', mobileLabel: '📍', width: '150px', min: 130, sortValue: (r) => r.cityShown?.toLowerCase() ?? null,
-      render: (r) =>
-        r.city ? (
-          r.city
-        ) : (
-          <span className="pt-tags">
-            {r.cityWhy && <span className="guessed-text" title={`Guessed from their ${r.cityWhy}. Press + to keep it or pick another.`}>{r.cityShown}</span>}
-            <CityAdder
-              person={r}
-              guess={r.cityWhy ? r.cityShown : null}
-              allCities={cities.map((c) => c.city)}
-              onSet={async (c) => {
-                await setCity(db, [r.id], c);
-                bump();
-              }}
-            />
-          </span>
-        ),
+      render: (r) => (
+        <span className="pt-tags">
+          {r.cityWhy && <span className="guessed-text" title={`Guessed from their ${r.cityWhy}. Press + to keep it or pick another.`}>{r.cityShown}</span>}
+          <CityPicker
+            person={r}
+            guess={r.cityWhy ? r.cityShown : null}
+            usedCities={cities.map((c) => c.city)}
+            onSet={async (c) => {
+              await setCity(db, [r.id], c);
+              bump();
+            }}
+          />
+        </span>
+      ),
     },
     how_met: { label: 'How you met', mobileLabel: '🤝', width: 'minmax(140px, 1.5fr)', min: 140, sortValue: (r) => r.how_met?.toLowerCase() ?? null, render: (r) => r.how_met || null },
     birthday: { label: 'Birthday', mobileLabel: '🎂', width: '110px', min: 100, sortValue: (r) => (r.birthday ? r.birthday.slice(-5) : null), render: (r) => (r.birthday ? formatBirthday(r.birthday) : null) },
