@@ -91,10 +91,9 @@ function SortHeader({ label, title, k, sortKey, sortDir, onSort }: { label: stri
   );
 }
 
-/** The "+" in a Tags cell: pick a tag you've used before, or type a new one to create it. */
-function TagAdder({ person, allTags, onAdd }: { person: PersonListRow; allTags: string[]; onAdd: (tag: string) => void }) {
+/** A "+" in a table cell that opens a small search box under it (tags, location). */
+function usePlusPopup() {
   const [open, setOpen] = useState(false);
-  const [q, setQ] = useState('');
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const box = useRef<HTMLSpanElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -114,6 +113,69 @@ function TagAdder({ person, allTags, onAdd }: { person: PersonListRow; allTags: 
       removeEventListener('scroll', hide, true);
     };
   }, [open]);
+  const toggle = () => {
+    place();
+    setOpen((o) => !o);
+  };
+  return { open, setOpen, pos, box, btn, toggle };
+}
+
+/** The "+" in a Location cell, for someone with no city yet: their guess first, then cities you've used, or type a new one. */
+function CityAdder({ person, guess, allCities, onSet }: { person: PersonListRow; guess: string | null; allCities: string[]; onSet: (city: string) => void }) {
+  const { open, setOpen, pos, box, btn, toggle } = usePlusPopup();
+  const [q, setQ] = useState('');
+  const query = q.trim();
+  const pool = guess ? [guess, ...allCities.filter((c) => c.toLowerCase() !== guess.toLowerCase())] : allCities;
+  const options = pool.filter((c) => c.toLowerCase().includes(query.toLowerCase())).slice(0, 8);
+  const exists = pool.some((c) => c.toLowerCase() === query.toLowerCase());
+  const set = (c: string) => {
+    onSet(c);
+    setQ('');
+    setOpen(false);
+  };
+  return (
+    <span className="tag-adder" ref={box}>
+      <button type="button" className="tag-plus" ref={btn} onClick={toggle} aria-label={`Add a location for ${person.name}`} title="Add a location">
+        +
+      </button>
+      {open && (
+        <span className="tag-pop card" style={pos ?? undefined} role="dialog" aria-label={`Location for ${person.name}`}>
+          <input
+            className="input"
+            autoFocus
+            placeholder="Search or type a city…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setOpen(false);
+              if (e.key === 'Enter' && query) {
+                e.preventDefault();
+                set(options.find((o) => o.toLowerCase() === query.toLowerCase()) ?? query);
+              }
+            }}
+          />
+          {options.map((c) => (
+            <button key={c} type="button" className="tag-option" onClick={() => set(c)}>
+              📍 {c}
+              {c === guess && <span className="small muted"> (guessed)</span>}
+            </button>
+          ))}
+          {query && !exists && (
+            <button type="button" className="tag-option create" onClick={() => set(query)}>
+              + Set “{query}”
+            </button>
+          )}
+          {!options.length && !query && <span className="small muted">Type the city they live in, like Los Angeles, CA.</span>}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** The "+" in a Tags cell: pick a tag you've used before, or type a new one to create it. */
+function TagAdder({ person, allTags, onAdd }: { person: PersonListRow; allTags: string[]; onAdd: (tag: string) => void }) {
+  const { open, setOpen, pos, box, btn, toggle } = usePlusPopup();
+  const [q, setQ] = useState('');
   const have = new Set(person.tags.map((t) => t.toLowerCase()));
   const query = q.trim();
   const options = allTags.filter((t) => !have.has(t.toLowerCase()) && t.toLowerCase().includes(query.toLowerCase())).slice(0, 8);
@@ -129,10 +191,7 @@ function TagAdder({ person, allTags, onAdd }: { person: PersonListRow; allTags: 
         type="button"
         className="tag-plus"
         ref={btn}
-        onClick={() => {
-          place();
-          setOpen((o) => !o);
-        }} aria-label={`Add a tag to ${person.name}`} title="Add a tag">
+        onClick={toggle} aria-label={`Add a tag to ${person.name}`} title="Add a tag">
         +
       </button>
       {open && (
@@ -384,7 +443,23 @@ export function People() {
     email: { label: 'Email', mobileLabel: '✉️', width: 'minmax(160px, 1.5fr)', min: 160, sortValue: (r) => r.email?.toLowerCase() ?? null, render: (r) => (r.email ? <a href={`mailto:${r.email}`}>{r.email}</a> : null) },
     company: { label: 'Company', mobileLabel: '🏢', width: 'minmax(120px, 1.2fr)', min: 120, sortValue: (r) => r.company?.toLowerCase() ?? null, render: (r) => r.company || null },
     city: { label: 'Location', mobileLabel: '📍', width: '150px', min: 130, sortValue: (r) => r.cityShown?.toLowerCase() ?? null,
-      render: (r) => (r.cityWhy ? <span className="guessed-text" title={`Guessed from their ${r.cityWhy}. Set it on their page.`}>{r.cityShown}</span> : r.city || null),
+      render: (r) =>
+        r.city ? (
+          r.city
+        ) : (
+          <span className="pt-tags">
+            {r.cityWhy && <span className="guessed-text" title={`Guessed from their ${r.cityWhy}. Press + to keep it or pick another.`}>{r.cityShown}</span>}
+            <CityAdder
+              person={r}
+              guess={r.cityWhy ? r.cityShown : null}
+              allCities={cities.map((c) => c.city)}
+              onSet={async (c) => {
+                await setCity(db, [r.id], c);
+                bump();
+              }}
+            />
+          </span>
+        ),
     },
     how_met: { label: 'How you met', mobileLabel: '🤝', width: 'minmax(140px, 1.5fr)', min: 140, sortValue: (r) => r.how_met?.toLowerCase() ?? null, render: (r) => r.how_met || null },
     birthday: { label: 'Birthday', mobileLabel: '🎂', width: '110px', min: 100, sortValue: (r) => (r.birthday ? r.birthday.slice(-5) : null), render: (r) => (r.birthday ? formatBirthday(r.birthday) : null) },
