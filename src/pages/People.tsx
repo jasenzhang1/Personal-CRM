@@ -15,6 +15,7 @@ import { allCities, deletePeople, getSetting, setArchived, setCity, setSetting, 
 import { looksLikeOrganization } from '@/lib/orgs';
 import { useQuery, useStore } from '@/lib/store';
 import { EditControls } from '@/components/EditControls';
+import { restoreFromTrash } from '@/db/trash';
 
 type Filter = 'all' | 'reviewed' | 'todo' | 'archived';
 const FILTER_STATUS: Record<Filter, PersonStatus[]> = {
@@ -405,6 +406,33 @@ export function People() {
     return list;
   }, [people, circle, sortKey, sortDir, city, platform]);
 
+  // Swipe a row right to delete it, like email. Deleted people go to the Recycle bin, and a toast offers Undo.
+  const [undo, setUndo] = useState<{ ids: number[]; name: string } | null>(null);
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(null), 6000);
+    return () => clearTimeout(t);
+  }, [undo]);
+  const swipeDelete = useRef<(row: Row) => Promise<boolean>>(async () => false);
+  swipeDelete.current = async (row) => {
+    try {
+      await deletePeople(db, [row.id]);
+    } catch (e) {
+      void Promise.reject(e); // let the app say "Edit mode is off" if that's why
+      return false;
+    }
+    setSelected((s) => new Set([...s].filter((id) => id !== row.id)));
+    setUndo({ ids: [row.id], name: row.name });
+    bump();
+    return true;
+  };
+  const undoDelete = async () => {
+    if (!undo) return;
+    setUndo(null);
+    await restoreFromTrash(db, undo.ids);
+    bump();
+  };
+
   // Phone drag-to-merge. Browsers don't do HTML drag-and-drop with a finger, so this is done by hand:
   // hold a row still for a moment (moving first is a normal scroll), then drag it onto someone else.
   // Native listeners because the page must not scroll while dragging (React's touch listeners are passive).
@@ -422,6 +450,14 @@ export function People() {
     let over: number | null = null;
     let lastY = 0;
     let justDragged = false;
+    // Swipe-to-delete: a mostly sideways move to the right, before the hold kicks in.
+    let swipe: { li: HTMLElement; slide: HTMLElement; row: Row; dx: number } | null = null;
+    let swipeRow: Row | null = null;
+    const SWIPE_AT = 0.4; // of the row's width
+    const setSlide = (s: NonNullable<typeof swipe>, x: number, animate: boolean) => {
+      s.slide.style.transition = animate ? 'transform 0.2s ease' : 'none';
+      s.slide.style.transform = x ? `translateX(${x}px)` : '';
+    };
     const idAt = (x: number, y: number) => {
       const li = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('.pm-row[data-person-id]');
       return li && ul.contains(li) ? Number(li.dataset.personId) : null;
@@ -436,6 +472,11 @@ export function People() {
     };
     const reset = () => {
       clearTimeout(timer);
+      if (swipe) {
+        swipe.li.classList.remove('swiping', 'swipe-armed');
+        setSlide(swipe, 0, true);
+        swipe = null;
+      }
       cancelAnimationFrame(frame);
       start = null;
       from = null;
@@ -446,14 +487,16 @@ export function People() {
     };
     const onStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) return reset();
+      if (swipe) return;
       const t = e.touches[0];
-      // The contact buttons on the right are for calling/texting, not dragging.
-      if ((e.target as HTMLElement).closest('.pm-icons')) return;
       const id = idAt(t.clientX, t.clientY);
       const row = rowsRef.current?.find((r) => r.id === id);
       if (!row) return;
       start = { x: t.clientX, y: t.clientY };
+      swipeRow = row;
       lastY = t.clientY;
+      // The contact buttons on the right are for calling/texting, not dragging (swiping is fine).
+      if ((e.target as HTMLElement).closest('.pm-icons')) return;
       timer = window.setTimeout(() => {
         from = row;
         navigator.vibrate?.(30);
@@ -465,11 +508,27 @@ export function People() {
     const onMove = (e: TouchEvent) => {
       if (!start) return;
       const t = e.touches[0];
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+      if (swipe) {
+        e.preventDefault();
+        swipe.dx = Math.max(0, dx);
+        setSlide(swipe, swipe.dx, false);
+        swipe.li.classList.toggle('swipe-armed', swipe.dx > swipe.li.offsetWidth * SWIPE_AT);
+        return;
+      }
       if (!from) {
-        // Moved before the hold finished: it's a scroll, not a drag.
-        if (Math.hypot(t.clientX - start.x, t.clientY - start.y) > SLOP) {
+        // Moved before the hold finished: sideways to the right is a swipe, anything else a scroll.
+        if (Math.hypot(dx, dy) > SLOP) {
           clearTimeout(timer);
-          start = null;
+          const li = ul.querySelector<HTMLElement>(`.pm-row[data-person-id="${swipeRow?.id}"]`);
+          const slide = li?.querySelector<HTMLElement>('.pm-slide');
+          if (dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.5 && li && slide && swipeRow) {
+            e.preventDefault();
+            swipe = { li, slide, row: swipeRow, dx };
+            li.classList.add('swiping');
+            setSlide(swipe, dx, false);
+          } else start = null;
         }
         return;
       }
@@ -481,6 +540,32 @@ export function People() {
       setDropId(over);
     };
     const onEnd = (e: TouchEvent) => {
+      if (swipe) {
+        const s = swipe;
+        swipe = null;
+        start = null;
+        e.preventDefault(); // no tap on the row's link after a swipe
+        justDragged = true;
+        setTimeout(() => (justDragged = false), 400);
+        const done = () => {
+          s.li.classList.remove('swiping', 'swipe-armed');
+          setSlide(s, 0, false);
+        };
+        if (s.dx <= s.li.offsetWidth * SWIPE_AT) {
+          setSlide(s, 0, true);
+          setTimeout(done, 200);
+          return;
+        }
+        navigator.vibrate?.(20);
+        setSlide(s, s.li.offsetWidth, true);
+        setTimeout(() => {
+          void swipeDelete.current(s.row).then((ok) => {
+            if (!ok) setSlide(s, 0, true);
+            setTimeout(done, ok ? 0 : 200);
+          });
+        }, 180);
+        return;
+      }
       const dragged = from;
       const target = over;
       if (dragged) {
@@ -883,7 +968,7 @@ export function People() {
           </div>
         </div>
       )}
-      {rows && rows.length > 1 && !selecting && <p className="small muted mobile-hint">Tip: hold a person, then drag them onto another to merge.</p>}
+      {rows && rows.length > 1 && !selecting && <p className="small muted mobile-hint">Tip: swipe a person right to delete them, or hold them and drag onto another to merge.</p>}
       {rows && rows.length > 0 && (
         <ul className="card people-mobile" aria-label="People" ref={mobileList}>
           {rows.slice(pg * PAGE, (pg + 1) * PAGE).map((r, j) => {
@@ -911,31 +996,36 @@ export function People() {
                 data-person-id={r.id}
                 className={`pm-row${r.status === 'archived' ? ' dim' : ''}${dragId === r.id ? ' dragging' : ''}${dropId === r.id ? ' drop-target' : ''}`}
               >
-                {selecting ? (
-                  <label className="pm-person">
-                    <input
-                      type="checkbox"
-                      checked={selected.has(r.id)}
-                      onChange={(e) => {
-                        const next = new Set(selected);
-                        if (e.target.checked) next.add(r.id);
-                        else next.delete(r.id);
-                        setSelected(next);
-                      }}
-                      aria-label={`Select ${r.name}`}
-                    />
-                    {who}
-                  </label>
-                ) : (
-                  <Link to={`/person/${r.id}`} className="pm-person">
-                    {who}
-                  </Link>
-                )}
-                <span className="pm-icons">
-                  {contactLinks(r, iconKeys).map(([s, href]) => (
-                    <ContactButton key={s} source={s} href={href} name={r.name} />
-                  ))}
+                <span className="pm-swipe-bg" aria-hidden>
+                  🗑 Delete
                 </span>
+                <div className="pm-slide">
+                  {selecting ? (
+                    <label className="pm-person">
+                      <input
+                        type="checkbox"
+                        checked={selected.has(r.id)}
+                        onChange={(e) => {
+                          const next = new Set(selected);
+                          if (e.target.checked) next.add(r.id);
+                          else next.delete(r.id);
+                          setSelected(next);
+                        }}
+                        aria-label={`Select ${r.name}`}
+                      />
+                      {who}
+                    </label>
+                  ) : (
+                    <Link to={`/person/${r.id}`} className="pm-person">
+                      {who}
+                    </Link>
+                  )}
+                  <span className="pm-icons">
+                    {contactLinks(r, iconKeys).map(([s, href]) => (
+                      <ContactButton key={s} source={s} href={href} name={r.name} />
+                    ))}
+                  </span>
+                </div>
               </li>
             );
           })}
@@ -944,6 +1034,17 @@ export function People() {
       {touchGhost && (
         <div className="touch-ghost" style={{ left: touchGhost.x, top: touchGhost.y }} aria-hidden>
           {touchGhost.name}
+        </div>
+      )}
+      {undo && (
+        <div className="edit-toast" role="status">
+          <span className="grow">Deleted {undo.name}.</span>
+          <button type="button" className="btn primary small" onClick={() => void undoDelete()}>
+            Undo
+          </button>
+          <button type="button" className="btn ghost small" onClick={() => setUndo(null)} aria-label="Dismiss">
+            ✕
+          </button>
         </div>
       )}
       {rows && <Pager page={pg} pageSize={PAGE} count={rows.length} onChange={setPage} />}
