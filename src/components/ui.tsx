@@ -1,9 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { Person } from '@/db/people';
 import { ReadOnlyError } from '@/db/browser';
 import { useStore } from '@/lib/store';
 import { appProfileUrl } from '@/lib/sourceLinks';
+import { cityFromPhone } from '@/lib/location';
 
 export function Avatar({ name, photo, size = 40 }: { name: string; photo?: string | null; size?: number }) {
   const initials = name
@@ -336,6 +337,13 @@ export function SourceIcon({ source, href, size = 18, missing }: { source: strin
     <span className="source-icon-text">{label.slice(0, 2)}</span>
   );
   const [choosing, setChoosing] = useState(false);
+  if (href?.startsWith('tel:') && !CAN_CALL) {
+    return (
+      <PhoneHover phone={href.slice(4)} className="source-icon on">
+        <span style={{ color, display: 'inline-flex' }}>{icon}</span>
+      </PhoneHover>
+    );
+  }
   if (href?.startsWith('tel:')) {
     return (
       <span onClick={(e) => e.stopPropagation()}>
@@ -383,6 +391,8 @@ const PHONE_OS: 'ios' | 'android' | null =
       : /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
         ? 'ios'
         : null;
+/** Phones call and text; computers don't (no Call/Text there, phone numbers just say where they're from). */
+export const CAN_CALL = PHONE_OS !== null;
 
 /**
  * A big, tappable contact icon for the phone layout: calls for Contacts, and opens Instagram,
@@ -394,6 +404,23 @@ export function ContactButton({ source, href, name, caption }: { source: string;
   const [choosing, setChoosing] = useState(false);
   const tel = /^(tel|sms|mailto):/.test(href);
   const app = PHONE_OS ? appProfileUrl(source, href, PHONE_OS) : null;
+  // On a computer there's no calling or texting: the phone icon just says whose number it is and where from.
+  if (!CAN_CALL && /^(tel|sms):/.test(href)) {
+    if (caption) return null;
+    return (
+      <PhoneHover phone={href.slice(4)} className="contact-btn">
+        <span style={{ color, display: 'inline-flex' }}>
+          {glyph ? (
+            <svg width={22} height={22} viewBox="0 0 24 24" aria-hidden="true">
+              {glyph}
+            </svg>
+          ) : (
+            <span className="source-icon-text">{label.slice(0, 2)}</span>
+          )}
+        </span>
+      </PhoneHover>
+    );
+  }
   // A bare phone icon asks whether to call or text; a captioned "Call" button just calls.
   if (href.startsWith('tel:') && !caption) {
     const number = href.slice(4);
@@ -457,9 +484,50 @@ export function ContactButton({ source, href, name, caption }: { source: string;
 }
 
 /** Tapping a phone number: choose to call or text it. `number` is digits (and +) only. */
+/** "3105550100" / "+1 310-555-0100" → "(310) 555-0100"; anything else as written. */
+export function formatPhone(phone: string): string {
+  const d = phone.replace(/\D/g, '');
+  const n = d.length === 11 && d.startsWith('1') ? d.slice(1) : d.length === 10 && !phone.trim().startsWith('+') ? d : null;
+  return n ? `(${n.slice(0, 3)}) ${n.slice(3, 6)}-${n.slice(6)}` : phone.trim();
+}
+
+/** "📍 Los Angeles, CA · area code 310", from the number alone. */
+export function phoneWhere(phone: string): string {
+  const g = cityFromPhone(phone);
+  return g ? `📍 ${g.city} · ${g.why}` : 'Location unknown for this number';
+}
+
+/**
+ * On a computer a phone number is only for reading: hovering it (or the phone icon) shows the
+ * number and where it's from, right away. Calling and texting are left to phones.
+ * The tip is pinned to the screen so table cells that hide overflow don't cut it off.
+ */
+function PhoneHover({ phone, children, className }: { phone: string; children: ReactNode; className?: string }) {
+  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+  const show = (e: MouseEvent<HTMLSpanElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setAt({ top: r.bottom + 6, left: Math.max(8, Math.min(r.left, innerWidth - 260)) });
+  };
+  return (
+    <span className={`phone-hover${className ? ` ${className}` : ''}`} onMouseEnter={show} onMouseLeave={() => setAt(null)} onClick={(e) => e.stopPropagation()} aria-label={`${formatPhone(phone)}, ${phoneWhere(phone)}`}>
+      {children}
+      {at && (
+        <span className="phone-tip" style={at} role="tooltip">
+          <strong>{formatPhone(phone)}</strong>
+          <span>{phoneWhere(phone)}</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function CallOrText({ open, number, name, onClose }: { open: boolean; number: string; name?: string; onClose: () => void }) {
   return (
     <Modal open={open} title={name ? `Contact ${name}` : 'Contact'} onClose={onClose}>
+      <p className="call-number">
+        <strong>{formatPhone(number)}</strong>
+        <span className="muted small">{phoneWhere(number)}</span>
+      </p>
       <div className="call-or-text">
         <a className="btn primary" href={`tel:${number}`} onClick={onClose}>
           📞 Call
@@ -472,11 +540,12 @@ export function CallOrText({ open, number, name, onClose }: { open: boolean; num
   );
 }
 
-/** A phone number shown as text; tapping it asks whether to call or text. */
+/** A phone number shown as text. On a phone, tapping it shows the number with Call and Text; on a computer, hovering says where it's from. */
 export function PhoneNumber({ phone, name }: { phone: string; name?: string }) {
   const [open, setOpen] = useState(false);
   const number = phone.replace(/[^\d+]/g, '');
   if (!number) return <>{phone}</>;
+  if (!CAN_CALL) return <PhoneHover phone={phone}>{phone}</PhoneHover>;
   return (
     <span onClick={(e) => e.stopPropagation()}>
       <button type="button" className="phone-link" onClick={() => setOpen(true)}>

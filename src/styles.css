@@ -165,6 +165,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .phone-link { background: none; border: 0; padding: 0; font: inherit; color: var(--primary); cursor: pointer; text-align: left; }
 .phone-link:hover { text-decoration: underline; }
 button.contact-btn { background: none; border: 0; padding: 0; cursor: pointer; }
+.call-number { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 0 0 14px; }
+.call-number strong { font-size: 22px; letter-spacing: 0.02em; }
+.phone-hover { cursor: default; }
+.phone-hover:not(.source-icon):not(.contact-btn) { border-bottom: 1px dotted var(--border-strong); }
+.phone-tip { position: fixed; z-index: 40; display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-radius: 8px; background: var(--text); color: var(--bg); font-size: 13px; white-space: nowrap; pointer-events: none; box-shadow: 0 6px 18px rgb(0 0 0 / 0.18); }
 .call-or-text { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .call-or-text .btn { justify-content: center; padding: 14px; font-size: 16px; text-decoration: none; }
 
