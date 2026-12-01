@@ -249,11 +249,23 @@ export function People() {
   // Which columns to show (Person is always shown). Saved with your data so it sticks.
   const savedCols = useQuery(async () => {
     const v = await getSetting(db, 'people_columns');
+    let cols: ColumnKey[] | null;
     try {
-      return v ? (JSON.parse(v) as ColumnKey[]) : null;
+      cols = v ? (JSON.parse(v) as ColumnKey[]) : null;
     } catch {
       return null;
     }
+    // Location became a default column after some people had already picked their columns: add it
+    // to their choice once. Hiding it afterwards sticks.
+    if (cols && (await getSetting(db, 'people_columns_city_added')) === null) {
+      if (!cols.includes('city')) {
+        const had = cols;
+        cols = COLUMN_ORDER.filter((k) => k === 'city' || had.includes(k));
+        await setSetting(db, 'people_columns', JSON.stringify(cols));
+      }
+      await setSetting(db, 'people_columns_city_added', '1');
+    }
+    return cols;
   }, []);
   // Which contact icons the phone layout shows, in SOURCE_ORDER. Saved with your data.
   const savedIcons = useQuery(async () => {
