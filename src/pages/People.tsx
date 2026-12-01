@@ -406,30 +406,35 @@ export function People() {
     return list;
   }, [people, circle, sortKey, sortDir, city, platform]);
 
-  // Swipe a row right to delete it, like email. Deleted people go to the Recycle bin, and a toast offers Undo.
-  const [undo, setUndo] = useState<{ ids: number[]; name: string } | null>(null);
+  // Swipe a row right to delete it, like email (it goes to the Recycle bin), or left to archive it:
+  // still in your contacts, just out of the way. Either way a toast offers Undo.
+  // Swiping left on someone already archived brings them back.
+  const [undo, setUndo] = useState<{ kind: 'deleted' | 'archived' | 'unarchived'; ids: number[]; name: string } | null>(null);
   useEffect(() => {
     if (!undo) return;
     const t = setTimeout(() => setUndo(null), 6000);
     return () => clearTimeout(t);
   }, [undo]);
-  const swipeDelete = useRef<(row: Row) => Promise<boolean>>(async () => false);
-  swipeDelete.current = async (row) => {
+  const swipeAction = useRef<(row: Row, dir: 'right' | 'left') => Promise<boolean>>(async () => false);
+  swipeAction.current = async (row, dir) => {
+    const kind = dir === 'right' ? 'deleted' : row.status === 'archived' ? 'unarchived' : 'archived';
     try {
-      await deletePeople(db, [row.id]);
+      if (kind === 'deleted') await deletePeople(db, [row.id]);
+      else await setArchived(db, [row.id], kind === 'archived');
     } catch (e) {
       void Promise.reject(e); // let the app say "Edit mode is off" if that's why
       return false;
     }
-    setSelected((s) => new Set([...s].filter((id) => id !== row.id)));
-    setUndo({ ids: [row.id], name: row.name });
+    if (kind === 'deleted') setSelected((s) => new Set([...s].filter((id) => id !== row.id)));
+    setUndo({ kind, ids: [row.id], name: row.name });
     bump();
     return true;
   };
-  const undoDelete = async () => {
+  const undoSwipe = async () => {
     if (!undo) return;
     setUndo(null);
-    await restoreFromTrash(db, undo.ids);
+    if (undo.kind === 'deleted') await restoreFromTrash(db, undo.ids);
+    else await setArchived(db, undo.ids, undo.kind === 'unarchived');
     bump();
   };
 
@@ -450,8 +455,8 @@ export function People() {
     let over: number | null = null;
     let lastY = 0;
     let justDragged = false;
-    // Swipe-to-delete: a mostly sideways move to the right, before the hold kicks in.
-    let swipe: { li: HTMLElement; slide: HTMLElement; row: Row; dx: number } | null = null;
+    // Swipe-to-delete (right) or archive (left): a mostly sideways move, before the hold kicks in.
+    let swipe: { li: HTMLElement; slide: HTMLElement; row: Row; dx: number; dir: 'right' | 'left' } | null = null;
     let swipeRow: Row | null = null;
     const SWIPE_AT = 0.4; // of the row's width
     const setSlide = (s: NonNullable<typeof swipe>, x: number, animate: boolean) => {
@@ -473,7 +478,7 @@ export function People() {
     const reset = () => {
       clearTimeout(timer);
       if (swipe) {
-        swipe.li.classList.remove('swiping', 'swipe-armed');
+        swipe.li.classList.remove('swiping', 'swipe-right', 'swipe-left', 'swipe-armed');
         setSlide(swipe, 0, true);
         swipe = null;
       }
@@ -512,21 +517,23 @@ export function People() {
       const dy = t.clientY - start.y;
       if (swipe) {
         e.preventDefault();
-        swipe.dx = Math.max(0, dx);
+        // Stays on the side it started; dragging back past the start just undoes the swipe.
+        swipe.dx = swipe.dir === 'right' ? Math.max(0, dx) : Math.min(0, dx);
         setSlide(swipe, swipe.dx, false);
-        swipe.li.classList.toggle('swipe-armed', swipe.dx > swipe.li.offsetWidth * SWIPE_AT);
+        swipe.li.classList.toggle('swipe-armed', Math.abs(swipe.dx) > swipe.li.offsetWidth * SWIPE_AT);
         return;
       }
       if (!from) {
-        // Moved before the hold finished: sideways to the right is a swipe, anything else a scroll.
+        // Moved before the hold finished: sideways is a swipe, anything else a scroll.
         if (Math.hypot(dx, dy) > SLOP) {
           clearTimeout(timer);
           const li = ul.querySelector<HTMLElement>(`.pm-row[data-person-id="${swipeRow?.id}"]`);
           const slide = li?.querySelector<HTMLElement>('.pm-slide');
-          if (dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.5 && li && slide && swipeRow) {
+          if (Math.abs(dx) > Math.abs(dy) * 1.5 && li && slide && swipeRow) {
             e.preventDefault();
-            swipe = { li, slide, row: swipeRow, dx };
-            li.classList.add('swiping');
+            const dir = dx > 0 ? 'right' : 'left';
+            swipe = { li, slide, row: swipeRow, dx, dir };
+            li.classList.add('swiping', `swipe-${dir}`);
             setSlide(swipe, dx, false);
           } else start = null;
         }
@@ -548,18 +555,18 @@ export function People() {
         justDragged = true;
         setTimeout(() => (justDragged = false), 400);
         const done = () => {
-          s.li.classList.remove('swiping', 'swipe-armed');
+          s.li.classList.remove('swiping', 'swipe-right', 'swipe-left', 'swipe-armed');
           setSlide(s, 0, false);
         };
-        if (s.dx <= s.li.offsetWidth * SWIPE_AT) {
+        if (Math.abs(s.dx) <= s.li.offsetWidth * SWIPE_AT) {
           setSlide(s, 0, true);
           setTimeout(done, 200);
           return;
         }
         navigator.vibrate?.(20);
-        setSlide(s, s.li.offsetWidth, true);
+        setSlide(s, s.dir === 'right' ? s.li.offsetWidth : -s.li.offsetWidth, true);
         setTimeout(() => {
-          void swipeDelete.current(s.row).then((ok) => {
+          void swipeAction.current(s.row, s.dir).then((ok) => {
             if (!ok) setSlide(s, 0, true);
             setTimeout(done, ok ? 0 : 200);
           });
@@ -969,7 +976,7 @@ export function People() {
           </div>
         </div>
       )}
-      {rows && rows.length > 1 && !selecting && <p className="small muted mobile-hint">Tip: swipe a person right to delete them, or hold them and drag onto another to merge.</p>}
+      {rows && rows.length > 1 && !selecting && <p className="small muted mobile-hint">Tip: swipe a person right to delete, left to archive, or hold and drag onto another to merge.</p>}
       {rows && rows.length > 0 && (
         <ul className="card people-mobile" aria-label="People" ref={mobileList}>
           {rows.slice(pg * PAGE, (pg + 1) * PAGE).map((r, j) => {
@@ -997,8 +1004,11 @@ export function People() {
                 data-person-id={r.id}
                 className={`pm-row${r.status === 'archived' ? ' dim' : ''}${dragId === r.id ? ' dragging' : ''}${dropId === r.id ? ' drop-target' : ''}`}
               >
-                <span className="pm-swipe-bg" aria-hidden>
+                <span className="pm-swipe-bg pm-swipe-del" aria-hidden>
                   🗑 Delete
+                </span>
+                <span className="pm-swipe-bg pm-swipe-arch" aria-hidden>
+                  {r.status === 'archived' ? 'Unarchive' : 'Archive'} 🗄
                 </span>
                 <div className="pm-slide">
                   {selecting ? (
@@ -1039,8 +1049,10 @@ export function People() {
       )}
       {undo && (
         <div className="edit-toast" role="status">
-          <span className="grow">Deleted {undo.name}.</span>
-          <button type="button" className="btn primary small" onClick={() => void undoDelete()}>
+          <span className="grow">
+            {undo.kind === 'deleted' ? 'Deleted' : undo.kind === 'archived' ? 'Archived' : 'Unarchived'} {undo.name}.
+          </span>
+          <button type="button" className="btn primary small" onClick={() => void undoSwipe()}>
             Undo
           </button>
           <button type="button" className="btn ghost small" onClick={() => setUndo(null)} aria-label="Dismiss">

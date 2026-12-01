@@ -687,10 +687,13 @@ kbd { font: inherit; font-size: 0.85em; padding: 1px 5px; border: 1px solid var(
 .people-mobile { display: none; list-style: none; margin: 0; padding: 0; overflow: hidden; }
 .pm-row { position: relative; overflow: hidden; }
 .pm-slide { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; min-height: 64px; position: relative; z-index: 1; background: var(--surface); touch-action: pan-y; }
-/* Swipe right to delete: a red strip shows behind the row as it slides away. */
-.pm-swipe-bg { display: none; position: absolute; inset: 0; align-items: center; padding-left: 20px; background: color-mix(in srgb, var(--danger) 70%, var(--surface)); color: #fff; font-weight: 700; font-size: 15px; }
-.pm-row.swiping .pm-swipe-bg { display: flex; }
-.pm-row.swipe-armed .pm-swipe-bg { background: var(--danger); }
+/* Swipe right to delete (red), left to archive (gray): a strip shows behind the row as it slides away. */
+.pm-swipe-bg { display: none; position: absolute; inset: 0; align-items: center; padding: 0 20px; color: #fff; font-weight: 700; font-size: 15px; }
+.pm-swipe-del { background: color-mix(in srgb, var(--danger) 70%, var(--surface)); }
+.pm-swipe-arch { justify-content: flex-end; background: #8a93a3; }
+.pm-row.swipe-right .pm-swipe-del, .pm-row.swipe-left .pm-swipe-arch { display: flex; }
+.pm-row.swipe-armed .pm-swipe-del { background: var(--danger); }
+.pm-row.swipe-armed .pm-swipe-arch { background: #5b6473; }
 .pm-row + .pm-row { border-top: 1px solid var(--border); }
 .pm-row.dim .pm-slide { opacity: 0.5; }
 /* Hold-and-drag to merge on a phone: no text selection or iOS link preview while holding. */
