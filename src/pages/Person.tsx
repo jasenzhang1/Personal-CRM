@@ -32,6 +32,7 @@ import { CIRCLES, circleInfo, CLOSENESS_LABELS, FOLLOW_UPS, PRIORITIES, SOURCE_L
 import { formatBirthday, formatDate, isoDate, isValidBirthday } from '@/lib/dates';
 import { shrinkImage } from '@/lib/image';
 import { inferCircle } from '@/lib/relationship';
+import { guessCity } from '@/lib/location';
 import { keepName } from '@/db/names';
 import { activitySummary, loadScores, logInteraction, removeRanking, setPlacement, setScoreByHand } from '@/db/ranking';
 import { describeScoreInfo, type ScoreInfo } from '@/lib/ranking';
@@ -222,6 +223,7 @@ export function PersonPage() {
 
   const sourceKinds = [...new Set(sources.map((s) => s.source))];
   const guess = inferCircle(sourceKinds, !!stage);
+  const cityGuess = form.city.trim() ? null : guessCity(form);
   // Chat-only Instagram links have no username, so look for one that does.
   // One entry per username (main one first), with every row that carries it.
   const igAccounts: { handle: string; ids: number[] }[] = [];
@@ -507,7 +509,16 @@ export function PersonPage() {
           <Card title="Contact">
             <input className="input" type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} placeholder="Phone" aria-label="Phone" />
             <input className="input" type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="Email" aria-label="Email" />
-            <input className="input" value={form.city} onChange={(e) => set('city', e.target.value)} placeholder="City they live in (e.g. Los Angeles, CA)" aria-label="City" list="city-suggestions" autoComplete="off" />
+            <input className="input" value={form.city} onChange={(e) => set('city', e.target.value)} placeholder={cityGuess ? `${cityGuess.city} (guessed)` : 'City they live in (e.g. Los Angeles, CA)'} aria-label="City" list="city-suggestions" autoComplete="off" />
+            {cityGuess && (
+              <span className="small muted">
+                City guessed from their {cityGuess.why}.{' '}
+                <button type="button" className="link-btn small" onClick={() => set('city', cityGuess.city)}>
+                  Keep {cityGuess.city}
+                </button>{' '}
+                or type where they live.
+              </span>
+            )}
             <datalist id="city-suggestions">
               {(citySuggestions ?? []).map((c) => (
                 <option key={c.city} value={c.city} />

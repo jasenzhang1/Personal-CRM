@@ -6,12 +6,13 @@ import { allTags, getPerson, listPeople, updatePerson, type PersonListRow, type 
 import { CIRCLES, circleInfo, SOURCE_LABELS, type Circle } from '@/lib/constants';
 import { describeScoreInfo } from '@/lib/ranking';
 import { inferCircle } from '@/lib/relationship';
+import { guessCity } from '@/lib/location';
 import { loadScores, setScoreByHand } from '@/db/ranking';
 import { nameReviewList } from '@/db/names';
 import { photoStatus } from '@/db/photos';
 import { listDuplicates, mergePeople, richness } from '@/db/merge';
 import { MergeForm, PersonMini } from './Duplicates';
-import { allCities, deletePeople, getSetting, setArchived, setCity, setSetting, setTags, unlinkedPeople } from '@/db/people';
+import { deletePeople, getSetting, setArchived, setCity, setSetting, setTags, unlinkedPeople } from '@/db/people';
 import { looksLikeOrganization } from '@/lib/orgs';
 import { useQuery, useStore } from '@/lib/store';
 import { EditControls } from '@/components/EditControls';
@@ -59,7 +60,8 @@ function contactLinks(r: PersonListRow, icons: string[]): [string, string][] {
   return out;
 }
 
-type Row = PersonListRow & { circleShown: Circle | null; guessed: boolean; score: number; guess: boolean; why: string; activity: number };
+/** cityShown is what you set, else a guess (cityWhy says from what). */
+type Row = PersonListRow & { circleShown: Circle | null; guessed: boolean; cityShown: string | null; cityWhy: string | null; score: number; guess: boolean; why: string; activity: number };
 
 /** How each sortable column sorts. Kept outside the component so the list can sort before columns render. */
 const columnSort: Partial<Record<ColumnKey, (r: Row) => string | number | null>> = {
@@ -70,7 +72,7 @@ const columnSort: Partial<Record<ColumnKey, (r: Row) => string | number | null>>
   phone: (r) => r.phone,
   email: (r) => r.email?.toLowerCase() ?? null,
   company: (r) => r.company?.toLowerCase() ?? null,
-  city: (r) => r.city?.toLowerCase() ?? null,
+  city: (r) => r.cityShown?.toLowerCase() ?? null,
   how_met: (r) => r.how_met?.toLowerCase() ?? null,
   birthday: (r) => (r.birthday ? r.birthday.slice(-5) : null),
   last_contacted: (r) => r.last_contacted,
@@ -237,7 +239,18 @@ export function People() {
     return { list, scores: await loadScores(db, list) };
   }, [filter, search, tag]);
   const tags = useQuery(() => allTags(db), []);
-  const cities = useQuery(() => allCities(db), []);
+  // Cities for the filter, counting guesses too, so filtering by a city finds everyone shown there.
+  const cities = useMemo(() => {
+    const counts = new Map<string, { city: string; n: number }>();
+    for (const p of people?.list ?? []) {
+      const c = p.city || guessCity(p)?.city;
+      if (!c) continue;
+      const e = counts.get(c.toLowerCase()) ?? { city: c, n: 0 };
+      e.n++;
+      counts.set(c.toLowerCase(), e);
+    }
+    return [...counts.values()].sort((a, b) => b.n - a.n || a.city.localeCompare(b.city));
+  }, [people]);
   const photoInfo = useQuery(() => photoStatus(db), []);
   const unlinked = useQuery(() => unlinkedPeople(db), []);
   // One column per source you've imported from, in a fixed order, so icons line up row to row.
@@ -370,7 +383,9 @@ export function People() {
     phone: { label: 'Phone', mobileLabel: '📞', width: '150px', min: 130, sortValue: (r) => r.phone, render: (r) => (r.phone ? <PhoneNumber phone={r.phone} name={r.name} /> : null) },
     email: { label: 'Email', mobileLabel: '✉️', width: 'minmax(160px, 1.5fr)', min: 160, sortValue: (r) => r.email?.toLowerCase() ?? null, render: (r) => (r.email ? <a href={`mailto:${r.email}`}>{r.email}</a> : null) },
     company: { label: 'Company', mobileLabel: '🏢', width: 'minmax(120px, 1.2fr)', min: 120, sortValue: (r) => r.company?.toLowerCase() ?? null, render: (r) => r.company || null },
-    city: { label: 'Location', mobileLabel: '📍', width: '150px', min: 130, sortValue: (r) => r.city?.toLowerCase() ?? null, render: (r) => r.city || null },
+    city: { label: 'Location', mobileLabel: '📍', width: '150px', min: 130, sortValue: (r) => r.cityShown?.toLowerCase() ?? null,
+      render: (r) => (r.cityWhy ? <span className="guessed-text" title={`Guessed from their ${r.cityWhy}. Set it on their page.`}>{r.cityShown}</span> : r.city || null),
+    },
     how_met: { label: 'How you met', mobileLabel: '🤝', width: 'minmax(140px, 1.5fr)', min: 140, sortValue: (r) => r.how_met?.toLowerCase() ?? null, render: (r) => r.how_met || null },
     birthday: { label: 'Birthday', mobileLabel: '🎂', width: '110px', min: 100, sortValue: (r) => (r.birthday ? r.birthday.slice(-5) : null), render: (r) => (r.birthday ? formatBirthday(r.birthday) : null) },
     last_contacted: { label: 'Last talked', mobileLabel: '💬', width: '120px', min: 110, sortValue: (r) => r.last_contacted, render: (r) => (r.last_contacted ? formatDate(r.last_contacted) : null) },
@@ -388,7 +403,8 @@ export function People() {
     const out: Row[] = people.list.map((p) => {
       const guess = inferCircle(p.sources, !!p.stage);
       const s = people.scores.get(p.id)!;
-      return { ...p, circleShown: p.circle ?? guess, guessed: !p.circle && !!guess, score: s.score, guess: !s.placed, why: describeScoreInfo(s), activity: s.activity };
+      const place = p.city ? null : guessCity(p);
+      return { ...p, circleShown: p.circle ?? guess, guessed: !p.circle && !!guess, cityShown: p.city || place?.city || null, cityWhy: place?.why ?? null, score: s.score, guess: !s.placed, why: describeScoreInfo(s), activity: s.activity };
     });
     const filtered =
       circle === 'any'
@@ -398,7 +414,7 @@ export function People() {
           : out.filter((r) => (circle === 'unset' ? !r.circleShown : r.circleShown === circle || r.circleShown === 'both'));
     if (city) {
       const c = city.toLowerCase();
-      for (let i = filtered.length - 1; i >= 0; i--) if ((filtered[i].city ?? '').toLowerCase() !== (c === '__none' ? '' : c)) filtered.splice(i, 1);
+      for (let i = filtered.length - 1; i >= 0; i--) if ((filtered[i].cityShown ?? '').toLowerCase() !== (c === '__none' ? '' : c)) filtered.splice(i, 1);
     }
     const list = platform ? filtered.filter((r) => r.sources.includes(platform)) : filtered;
     // Sort by the chosen column; empty values always go last; ties fall back to name.

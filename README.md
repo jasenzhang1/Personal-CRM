@@ -100,7 +100,8 @@ Find them again under the **Archived** filter, where you can **Unarchive**.
 ## Birthdays and cities
 
 - **🎂 Birthdays** (from Reminders) shows the next 30 days, everyone by month with the age they're turning, and a quick way to add birthdays for your closest people. **📅 Add to my calendar** downloads a calendar file of every birthday, repeating yearly with reminders the day before and that morning. Open it on your iPhone and tap *Add all*. A website can't send notifications by itself, but your calendar can.
-- **City** on each profile, filled automatically from phone and Google contact addresses. People can be filtered by city and shows it under each name. **☑ Select** → **📍 Set city** sets it for many people at once.
+- **City** on each profile, filled automatically from phone and Google contact addresses. People can be filtered by city and shows it in the **Location** column. **☑ Select** → **📍 Set city** sets it for many people at once.
+- **Guessed cities.** Like Type (personal or professional), anyone without a city gets a guess, shown faded: a university email gives the campus city (`g.ucla.edu` → Los Angeles, CA), otherwise a US or Canadian phone number gives its area code's city (310 → Los Angeles, CA; wide area codes give the state) and other numbers give the country. Hover to see why. Guesses sort and filter like real cities but are never saved: type a city, or press **Keep** on their page, to set it. LinkedIn's export has no locations, so it can't help here.
 
 ## Profile links and pictures
 

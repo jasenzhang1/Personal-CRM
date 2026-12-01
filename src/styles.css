@@ -387,6 +387,8 @@ code.copy { cursor: copy; }
 .pill.unset { background: transparent; color: var(--muted); border: 1px dashed var(--border-strong); font-weight: 500; }
 .pill.guessed { opacity: 0.6; }
 .pill.guessed:hover { opacity: 1; }
+/* A guessed value (like a city from an area code): faded and italic until you set it. */
+.guessed-text { opacity: 0.6; font-style: italic; }
 
 .tag-chip {
   display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
