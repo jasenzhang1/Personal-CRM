@@ -661,16 +661,17 @@ export function People() {
             <>
               {rows.length.toLocaleString()} {rows.length === 1 ? 'person' : 'people'}
               {photoInfo && (
-                <>
+                <span className="desktop-only">
                   <br />
                   <PhotoIndicator withPhoto={photoInfo.withPhoto} total={photoInfo.total} updatedAt={photoInfo.updatedAt} fetchLink={false} />
-                </>
+                </span>
               )}
             </>
           ) : undefined
         }
       >
-        <Link className="btn secondary" to="/photos?fetch=1" title="Get profile pictures from Gravatar and Google, then copy the rest from Instagram/LinkedIn">
+        {/* Phones skip these: picture fetching is a desktop job, and Rank has its own tab at the bottom. */}
+        <Link className="btn secondary desktop-only" to="/photos?fetch=1" title="Get profile pictures from Gravatar and Google, then copy the rest from Instagram/LinkedIn">
           📸 Fetch pictures
         </Link>
         {dupes > 0 && (
@@ -683,7 +684,7 @@ export function People() {
             ✨ Clean up {needNames.toLocaleString()} {needNames === 1 ? 'name' : 'names'}
           </Link>
         )}
-        <Link className="btn secondary" to="/rank">
+        <Link className="btn secondary desktop-only" to="/rank">
           🏆 Rank friends
         </Link>
         <button type="button" className={`btn ${selecting ? 'primary' : 'secondary'}`} onClick={() => { setSelecting((v) => !v); setSelected(new Set()); }}>
