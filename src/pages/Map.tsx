@@ -35,6 +35,8 @@ export function MapPage() {
     Promise.all([loadCities(), loadCoords()]).then(([cities, xy]) => setGeo({ cities, xy }), () => setFailed(true));
   }, []);
   const [withGuesses, setWithGuesses] = useState(true);
+  // Closer friends get bigger pins (remembered on this device).
+  const [bySize, setBySize] = useState(() => localStorage.getItem('map_size_by_closeness') !== '0');
   const [selected, setSelected] = useState<string | null>(null);
   const [trip, setTrip] = useState<string | null>(null);
   const [radius, setRadius] = useState(50);
@@ -89,7 +91,7 @@ export function MapPage() {
       </PageHead>
       {failed && <p className="empty">Couldn’t load the city list. Check your connection and reload.</p>}
       <div className="map-layout">
-        <PeopleMap places={places} selected={selected} onSelect={setSelected} trip={tripAt} radius={radius} />
+        <PeopleMap places={places} selected={selected} onSelect={setSelected} trip={tripAt} radius={radius} bySize={bySize} />
         <aside className="card map-panel">
           {trip ? (
             <>
@@ -147,6 +149,17 @@ export function MapPage() {
             <label>
               <input type="checkbox" checked={withGuesses} onChange={(e) => setWithGuesses(e.target.checked)} /> Include guessed locations (from area codes and school emails)
             </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={bySize}
+                onChange={(e) => {
+                  setBySize(e.target.checked);
+                  localStorage.setItem('map_size_by_closeness', e.target.checked ? '1' : '0');
+                }}
+              />{' '}
+              Bigger circles for people you’re closer to (zoom in to see each person)
+            </label>
             {unplaced > 0 && (
               <span>
                 {unplaced.toLocaleString()} {unplaced === 1 ? 'person has' : 'people have'} no location. <Link to="/people">Add them on People →</Link>
@@ -194,7 +207,21 @@ function PeopleList({ people }: { people: (Who & { where: string })[] }) {
 }
 
 /** The Leaflet map (loaded only on this page). Bubbles are redrawn when the places change. */
-function PeopleMap({ places, selected, onSelect, trip, radius }: { places: Place[]; selected: string | null; onSelect: (label: string) => void; trip: [number, number] | null; radius: number }) {
+function PeopleMap({
+  places,
+  selected,
+  onSelect,
+  trip,
+  radius,
+  bySize,
+}: {
+  places: Place[];
+  selected: string | null;
+  onSelect: (label: string) => void;
+  trip: [number, number] | null;
+  radius: number;
+  bySize: boolean;
+}) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<LeafletMap | null>(null);
   const layer = useRef<LayerGroup | null>(null);
@@ -261,20 +288,23 @@ function PeopleMap({ places, selected, onSelect, trip, radius }: { places: Place
         .on('click', () => select.current(pl.label))
         .addTo(bubbles.current!);
       // Everyone's own pin, for when you zoom in. Best friends are drawn on top.
-      pl.people.forEach(({ p, guessed }, i) => {
+      pl.people.forEach(({ p, guessed, score }, i) => {
+        // 0–10 closeness → 28–60 px across, when sized by closeness.
+        const size = bySize ? Math.round(28 + Math.max(0, Math.min(10, score)) * 3.2) : 36;
         const at = pl.people.length === 1 && !guessed ? pl.at : scatter(pl.at, pl.idx, p.id);
         // Initials underneath; the photo (if any) covers them, and hides itself if it won't load.
         const h = hue(p.name);
         const face =
-          `<span style="background:hsl(${h} 55% 85%);color:hsl(${h} 45% 28%)">${esc(initials(p.name))}</span>` +
+          `<span style="background:hsl(${h} 55% 85%);color:hsl(${h} 45% 28%);font-size:${Math.round(size * 0.36)}px">${esc(initials(p.name))}</span>` +
           (p.photo ? `<img src="${esc(p.photo)}" alt="" loading="lazy" onerror="this.remove()">` : '');
         lf.marker(at, {
-          icon: lf.divIcon({ className: `map-pin${guessed ? ' guessed' : ''}`, html: face, iconSize: [36, 36], iconAnchor: [18, 18], popupAnchor: [0, -18] }),
-          zIndexOffset: (pl.people.length - i) * 10,
+          icon: lf.divIcon({ className: `map-pin${guessed ? ' guessed' : ''}`, html: face, iconSize: [size, size], iconAnchor: [size / 2, size / 2], popupAnchor: [0, -size / 2] }),
+          // Closer friends on top, everywhere on the map (not just within a city).
+          zIndexOffset: Math.round(score * 100) + (pl.people.length - i),
           title: p.name,
           alt: p.name,
         })
-          .bindTooltip(esc(p.name), { direction: 'top', offset: [0, -18] })
+          .bindTooltip(esc(p.name), { direction: 'top', offset: [0, -size / 2] })
           .bindPopup(
             `<a class="map-pop" href="#/person/${p.id}"><strong>${esc(p.name)}</strong><span>${esc(pl.label)}${guessed ? ' · guessed' : ''}</span><span class="map-pop-open">Open →</span></a>`,
           )
@@ -290,7 +320,7 @@ function PeopleMap({ places, selected, onSelect, trip, radius }: { places: Place
       map.current.fitBounds(lf.latLngBounds(top), { padding: [30, 30], maxZoom: 10 });
       fitted.current = true;
     }
-  }, [ready, places, selected, trip, radius]);
+  }, [ready, places, selected, trip, radius, bySize]);
 
   useEffect(() => {
     const pl = places.find((x) => x.label === selected);

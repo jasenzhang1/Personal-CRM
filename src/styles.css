@@ -842,7 +842,7 @@ kbd { font: inherit; font-size: 0.85em; padding: 1px 5px; border: 1px solid var(
 .map-pin { border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 5px rgb(0 0 0 / 0.35); overflow: hidden; background: #fff; }
 .map-pin.guessed { border-style: dashed; border-color: var(--primary); }
 .map-pin > span, .map-pin > img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; }
-.map-pin > span { display: grid; place-items: center; font: 700 13px/1 system-ui, sans-serif; }
+.map-pin > span { display: grid; place-items: center; font-family: system-ui, sans-serif; font-weight: 700; line-height: 1; }
 .map-pin > img { object-fit: cover; }
 .map-pop { display: flex; flex-direction: column; gap: 2px; color: inherit; text-decoration: none !important; min-width: 140px; }
 .leaflet-container a.map-pop { color: var(--text); }
