@@ -32,6 +32,7 @@ function Layout() {
     { to: '/map', label: 'Map', icon: '🗺' },
     { to: '/rank', label: 'Rank', icon: '🏆' },
     { to: '/reminders', label: 'Reminders', icon: '⏰' },
+    { to: '/birthdays', label: 'Birthdays', icon: '🎂' },
     { to: '/followers', label: 'Followers', icon: '📸' },
     ...(proMode ? [{ to: '/pipeline', label: 'Pipeline', icon: '📊' }] : []),
     { to: '/archived', label: 'Archived', icon: '🗄' },

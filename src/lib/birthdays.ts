@@ -66,3 +66,26 @@ export function birthdaysIcs(people: { id: number; name: string; birthday: strin
   lines.push('END:VCALENDAR');
   return lines.join('\r\n') + '\r\n';
 }
+
+/**
+ * Whose birthday falls on each day of a month (1-based `month`), for the calendar. Feb 29
+ * birthdays show on Feb 28 in years without a Feb 29.
+ */
+export function birthdaysInMonth<T extends { birthday: string | null }>(people: T[], year: number, month: number): Map<number, T[]> {
+  const out = new Map<number, T[]>();
+  const leap = new Date(year, 1, 29).getMonth() === 1;
+  for (const p of people) {
+    if (birthMonth(p.birthday) !== month) continue;
+    let day = birthDay(p.birthday)!;
+    if (month === 2 && day === 29 && !leap) day = 28;
+    out.set(day, [...(out.get(day) ?? []), p]);
+  }
+  return out;
+}
+
+/** The age they turn in `year`, if you know their birth year. */
+export function ageInYear(birthday: string | null, year: number): number | null {
+  if (!birthday || birthday.length !== 10 || !isValidBirthday(birthday)) return null;
+  const age = year - Number(birthday.slice(0, 4));
+  return age > 0 ? age : null;
+}

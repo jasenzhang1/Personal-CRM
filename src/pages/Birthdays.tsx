@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { Avatar, Empty, PageHead } from '@/components/ui';
 import { listPeople, updatePerson, type PersonListRow } from '@/db/people';
 import { loadScores } from '@/db/ranking';
-import { birthDay, birthMonth, birthdaysIcs, turningAge } from '@/lib/birthdays';
+import { ageInYear, birthDay, birthMonth, birthdaysIcs, birthdaysInMonth, turningAge } from '@/lib/birthdays';
 import { daysUntilBirthday, formatBirthday, relativeDays } from '@/lib/dates';
 import { useQuery, useStore } from '@/lib/store';
 
@@ -64,6 +64,8 @@ export function Birthdays() {
         double-click it on your computer) and choose <strong>Add all</strong>. Download it again after adding new birthdays.
       </p>
 
+      {withBday.length > 0 && <BirthdayCalendar people={withBday} today={today} />}
+
       {soon.length > 0 && (
         <section>
           <h2 className="section-title">Next 30 days</h2>
@@ -101,7 +103,7 @@ export function Birthdays() {
       ) : (
         byMonth.map((list, i) =>
           list.length ? (
-            <section key={i}>
+            <section key={i} id={`birthdays-month-${i + 1}`}>
               <h2 className="section-title">
                 {MONTHS[i]} · {list.length}
               </h2>
@@ -115,6 +117,130 @@ export function Birthdays() {
         )
       )}
     </div>
+  );
+}
+
+/**
+ * A month calendar of birthdays, like a phone's calendar: ‹ › to change months, each day shows
+ * whose birthday it is (faces on a phone, names on a computer), and tapping a day lists them
+ * below with the age they turn that year.
+ */
+function BirthdayCalendar({ people, today }: { people: PersonListRow[]; today: Date }) {
+  const [view, setView] = useState({ y: today.getFullYear(), m: today.getMonth() + 1 });
+  const [picked, setPicked] = useState<number | null>(today.getDate());
+  const byDay = birthdaysInMonth(people, view.y, view.m);
+  const first = new Date(view.y, view.m - 1, 1).getDay();
+  const days = new Date(view.y, view.m, 0).getDate();
+  const isThisMonth = view.y === today.getFullYear() && view.m === today.getMonth() + 1;
+  const go = (delta: number) => {
+    const d = new Date(view.y, view.m - 1 + delta, 1);
+    setView({ y: d.getFullYear(), m: d.getMonth() + 1 });
+    setPicked(null);
+  };
+  const weekdays = Array.from({ length: 7 }, (_, i) => new Date(2023, 0, 1 + i).toLocaleDateString(undefined, { weekday: 'short' }));
+  const cells = [...Array.from({ length: first }, () => null), ...Array.from({ length: days }, (_, i) => i + 1)];
+  const shown = picked !== null ? (byDay.get(picked) ?? []) : [];
+  const count = [...byDay.values()].reduce((n, l) => n + l.length, 0);
+  return (
+    <section className="card bday-cal">
+      <div className="bday-cal-head">
+        <button type="button" className="btn ghost small" onClick={() => go(-1)} aria-label="Previous month">
+          ‹
+        </button>
+        <h2>
+          {MONTHS[view.m - 1]} {view.y}
+          <span className="small muted"> · {count === 1 ? '1 birthday' : `${count} birthdays`}</span>
+        </h2>
+        <button type="button" className="btn ghost small" onClick={() => go(1)} aria-label="Next month">
+          ›
+        </button>
+        {!isThisMonth && (
+          <button
+            type="button"
+            className="btn secondary small"
+            onClick={() => {
+              setView({ y: today.getFullYear(), m: today.getMonth() + 1 });
+              setPicked(today.getDate());
+            }}
+          >
+            Today
+          </button>
+        )}
+      </div>
+      <div className="bday-grid" role="grid" aria-label={`Birthdays in ${MONTHS[view.m - 1]} ${view.y}`}>
+        {weekdays.map((w) => (
+          <span key={w} className="bday-wd" role="columnheader">
+            {w}
+          </span>
+        ))}
+        {cells.map((d, i) => {
+          if (d === null) return <span key={`x${i}`} className="bday-day empty" />;
+          const list = byDay.get(d) ?? [];
+          const isToday = isThisMonth && d === today.getDate();
+          return (
+            <button
+              key={d}
+              type="button"
+              role="gridcell"
+              className={`bday-day${list.length ? ' has' : ''}${isToday ? ' today' : ''}${picked === d ? ' picked' : ''}`}
+              onClick={() => setPicked(d)}
+              aria-label={`${MONTHS[view.m - 1]} ${d}${list.length ? `: ${list.map((p) => p.name).join(', ')}` : ''}`}
+            >
+              <span className="bday-num">{d}</span>
+              {list.length > 0 && (
+                <>
+                  <span className="bday-faces" aria-hidden>
+                    {/* Two faces fit in a phone-sized day; with more, one face and a count. */}
+                    {list.slice(0, list.length > 2 ? 1 : 2).map((p) => (
+                      <Avatar key={p.id} name={p.name} photo={p.photo} size={22} />
+                    ))}
+                    {list.length > 2 && <span className="bday-more">+{list.length - 1}</span>}
+                  </span>
+                  <span className="bday-names" aria-hidden>
+                    {list.slice(0, 3).map((p) => (
+                      <span key={p.id} className="bday-name">
+                        🎂 {p.name.split(' ')[0]}
+                      </span>
+                    ))}
+                    {list.length > 3 && <span className="bday-more">+{list.length - 3} more</span>}
+                  </span>
+                </>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      {picked !== null && (
+        <div className="bday-picked">
+          <h3 className="small muted">
+            {new Date(view.y, view.m - 1, picked).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
+          </h3>
+          {shown.length ? (
+            <ul className="list">
+              {shown.map((p) => {
+                const age = ageInYear(p.birthday, view.y);
+                return (
+                  <li key={p.id} className="person-row">
+                    <Link to={`/person/${p.id}`} className="person-link">
+                      <Avatar name={p.name} photo={p.photo} size={36} />
+                      <span className="person-text">
+                        <span className="person-name">{p.name}</span>
+                        <span className="person-sub">
+                          🎂 {age !== null ? `Turns ${age}` : 'Birthday'}
+                          {p.city ? ` · 📍 ${p.city}` : ''}
+                        </span>
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="small muted">No birthdays this day.</p>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 

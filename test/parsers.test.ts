@@ -258,3 +258,20 @@ test('birthday calendar file', async () => {
   assert.equal(turningAge('1999-03-14', new Date(2026, 10, 17)), 28);
   assert.equal(turningAge('03-14'), null);
 });
+
+test('birthday calendar: who is on each day of a month, Feb 29 on the 28th in other years, and their age that year', async () => {
+  const { birthdaysInMonth, ageInYear } = await import('../src/lib/birthdays.ts');
+  const people = [
+    { name: 'Ana', birthday: '1999-03-14' },
+    { name: 'Bo', birthday: '02-29' },
+    { name: 'Cy', birthday: '03-14' },
+    { name: 'Di', birthday: null },
+  ];
+  const march = birthdaysInMonth(people, 2027, 3);
+  assert.deepEqual([...march.keys()], [14]);
+  assert.deepEqual(march.get(14)!.map((p) => p.name), ['Ana', 'Cy']);
+  assert.deepEqual([...birthdaysInMonth(people, 2027, 2).keys()], [28]);
+  assert.deepEqual([...birthdaysInMonth(people, 2028, 2).keys()], [29]);
+  assert.equal(ageInYear('1999-03-14', 2027), 28);
+  assert.equal(ageInYear('03-14', 2027), null);
+});
