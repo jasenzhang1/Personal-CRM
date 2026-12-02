@@ -106,12 +106,12 @@ export function TagInput({ value, onChange, suggestions }: { value: string[]; on
 /** Beli-style 0–10 closeness score with a small bar. */
 /** 0–10 closeness. `guess` = estimated from activity, not yet confirmed by you (shown faded). */
 export function ScoreBadge({ score, rank, title, guess }: { score: number; rank?: number; title?: string; guess?: boolean }) {
-  const level = score >= 7 ? 'high' : score >= 4 ? 'mid' : score > 0 ? 'low' : 'none';
+  const level = score < 2 ? 'band-1' : score < 4 ? 'band-2' : score < 6 ? 'band-3' : score < 8 ? 'band-4' : 'band-5';
   // 0.0 means you set them aside yourself. Someone simply not scored yet shows a dash instead.
   const unscored = guess && score <= 0;
   return (
     <span
-      className={`score ${level}${guess && score > 0 ? ' guess' : ''}`}
+      className={`score ${level}${guess && score > 0 ? ' guess' : ''}${unscored ? ' unscored' : ''}`}
       title={title}
       aria-label={unscored ? 'No score yet' : `Closeness score ${score.toFixed(1)} out of 10${guess ? ', estimated' : ''}`}
     >
