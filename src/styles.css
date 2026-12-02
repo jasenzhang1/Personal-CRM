@@ -397,6 +397,17 @@ code.copy { cursor: copy; }
 /* A saved city in the table: plain text until hovered, then click to change it. */
 .city-btn { background: none; border: 0; border-radius: 6px; padding: 1px 4px; margin: -1px -4px; font: inherit; color: inherit; text-align: left; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .city-btn:hover { background: var(--surface-2); }
+/* Weather-app style city search: city in bold, state and country under it. */
+.city-search { display: flex; flex-direction: column; gap: 2px; }
+.city-search .input { margin-bottom: 4px; }
+.city-option { display: flex; flex-direction: column; align-items: flex-start; text-align: left; background: none; border: 0; border-radius: 8px; padding: 6px 8px; cursor: pointer; font: inherit; color: var(--text); }
+.city-option.active { background: var(--surface-2); }
+.city-option .city-name { font-weight: 600; font-size: 14px; }
+.city-option .city-sub { font-size: 12px; color: var(--muted); }
+.city-option.clear { color: var(--muted); font-size: 13px; flex-direction: row; margin-top: 4px; }
+.tag-pop.city-pop { width: 280px; }
+.city-field { text-align: left; cursor: pointer; }
+.city-field.empty { color: var(--muted); }
 
 .tag-chip {
   display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;

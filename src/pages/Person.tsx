@@ -33,7 +33,7 @@ import { formatBirthday, formatDate, isoDate, isValidBirthday } from '@/lib/date
 import { shrinkImage } from '@/lib/image';
 import { inferCircle } from '@/lib/relationship';
 import { guessCity } from '@/lib/location';
-import { canonicalCity, KNOWN_CITIES } from '@/lib/cities';
+import { CitySearch } from '@/components/CitySearch';
 import { keepName } from '@/db/names';
 import { activitySummary, loadScores, logInteraction, removeRanking, setPlacement, setScoreByHand } from '@/db/ranking';
 import { describeScoreInfo, type ScoreInfo } from '@/lib/ranking';
@@ -148,7 +148,7 @@ export function PersonPage() {
     setError(null);
     const patch: PersonPatch = {
       name: form.name.trim(), nickname: blank(form.nickname), phone: blank(form.phone), email: blank(form.email), birthday: b,
-      company: blank(form.company), title: blank(form.title), city: blank(canonicalCity(form.city)), how_met: blank(form.how_met), met_on: blank(form.met_on),
+      company: blank(form.company), title: blank(form.title), city: blank(form.city), how_met: blank(form.how_met), met_on: blank(form.met_on),
       notes: blank(form.notes), closeness: form.closeness, follow_up: form.follow_up, last_contacted: blank(form.last_contacted),
       priority: form.priority, deal_value: value, next_step: blank(form.next_step), next_step_on: blank(form.next_step_on),
       circle: form.circle, photo: form.photo, status: 'reviewed',
@@ -225,6 +225,7 @@ export function PersonPage() {
   const sourceKinds = [...new Set(sources.map((s) => s.source))];
   const guess = inferCircle(sourceKinds, !!stage);
   const cityGuess = form.city.trim() ? null : guessCity(form);
+  const [pickingCity, setPickingCity] = useState(false);
   // Chat-only Instagram links have no username, so look for one that does.
   // One entry per username (main one first), with every row that carries it.
   const igAccounts: { handle: string; ids: number[] }[] = [];
@@ -510,21 +511,32 @@ export function PersonPage() {
           <Card title="Contact">
             <input className="input" type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} placeholder="Phone" aria-label="Phone" />
             <input className="input" type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="Email" aria-label="Email" />
-            <input className="input" value={form.city} onChange={(e) => set('city', e.target.value)} placeholder={cityGuess ? `${cityGuess.city} (guessed)` : 'City they live in (e.g. Los Angeles, CA)'} aria-label="City" list="city-suggestions" autoComplete="off" />
+            <button type="button" className={`input city-field${form.city ? '' : ' empty'}`} onClick={() => setPickingCity(true)} aria-label="City">
+              📍 {form.city || (cityGuess ? `${cityGuess.city} (guessed)` : 'City they live in')}
+            </button>
             {cityGuess && (
               <span className="small muted">
                 City guessed from their {cityGuess.why}.{' '}
                 <button type="button" className="link-btn small" onClick={() => set('city', cityGuess.city)}>
                   Keep {cityGuess.city}
                 </button>{' '}
-                or type where they live.
+                or pick where they live.
               </span>
             )}
-            <datalist id="city-suggestions">
-              {[...new Set([...(citySuggestions ?? []).map((c) => c.city), ...KNOWN_CITIES])].map((c) => (
-                <option key={c} value={c} />
-              ))}
-            </datalist>
+            <Modal open={pickingCity} title={`Where does ${form.name || 'this person'} live?`} onClose={() => setPickingCity(false)}>
+              {pickingCity && (
+                <CitySearch
+                  current={form.city || null}
+                  guess={cityGuess?.city}
+                  used={(citySuggestions ?? []).map((c) => c.city)}
+                  onCancel={() => setPickingCity(false)}
+                  onPick={(c) => {
+                    set('city', c);
+                    setPickingCity(false);
+                  }}
+                />
+              )}
+            </Modal>
             <input className="input" value={form.company} onChange={(e) => set('company', e.target.value)} placeholder="Company" aria-label="Company" />
             <input className="input" value={form.title} onChange={(e) => set('title', e.target.value)} placeholder="Job title" aria-label="Job title" />
           </Card>

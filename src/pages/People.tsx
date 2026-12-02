@@ -7,7 +7,7 @@ import { CIRCLES, circleInfo, SOURCE_LABELS, type Circle } from '@/lib/constants
 import { describeScoreInfo } from '@/lib/ranking';
 import { inferCircle } from '@/lib/relationship';
 import { guessCity } from '@/lib/location';
-import { canonicalCity, searchCities } from '@/lib/cities';
+import { CitySearch } from '@/components/CitySearch';
 import { loadScores, setScoreByHand } from '@/db/ranking';
 import { nameReviewList } from '@/db/names';
 import { photoStatus } from '@/db/photos';
@@ -123,71 +123,34 @@ function usePlusPopup() {
 
 /**
  * A Location cell's picker. With no city yet it's a "+" (like Tags) offering their guess first;
- * with a city, click the city to change or clear it. Suggests cities you've used, then a built-in
- * list (src/lib/cities.ts), and anything else can be typed.
+ * with a city, click the city to change or clear it. You pick from real cities (CitySearch).
  */
 function CityPicker({ person, guess, usedCities, onSet }: { person: PersonListRow; guess: string | null; usedCities: string[]; onSet: (city: string) => void }) {
   const { open, setOpen, pos, box, btn, toggle } = usePlusPopup();
   const current = person.city ?? '';
-  const [q, setQ] = useState('');
-  const query = q.trim();
-  const options = searchCities(query, [...(guess ? [guess] : []), ...usedCities]);
-  const typed = query ? canonicalCity(query) : '';
-  const exists = !typed || options.some((c) => c.toLowerCase() === typed.toLowerCase());
-  const set = (c: string) => {
-    if (c !== current) onSet(c);
-    setOpen(false);
-  };
-  const openIt = () => {
-    setQ(current);
-    toggle();
-  };
   return (
     <span className="tag-adder" ref={box}>
       {current ? (
-        <button type="button" className="city-btn" ref={btn} onClick={openIt} title="Change location">
+        <button type="button" className="city-btn" ref={btn} onClick={toggle} title="Change location">
           {current}
         </button>
       ) : (
-        <button type="button" className="tag-plus" ref={btn} onClick={openIt} aria-label={`Add a location for ${person.name}`} title="Add a location">
+        <button type="button" className="tag-plus" ref={btn} onClick={toggle} aria-label={`Add a location for ${person.name}`} title="Add a location">
           +
         </button>
       )}
       {open && (
-        <span className="tag-pop card" style={pos ?? undefined} role="dialog" aria-label={`Location for ${person.name}`}>
-          <input
-            className="input"
-            autoFocus
-            onFocus={(e) => e.currentTarget.select()}
-            placeholder="Search or type a city…"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setOpen(false);
-              if (e.key === 'Enter' && query) {
-                e.preventDefault();
-                set(options.find((o) => o.toLowerCase() === typed.toLowerCase()) ?? typed);
-              }
+        <span className="tag-pop card city-pop" style={pos ?? undefined} role="dialog" aria-label={`Location for ${person.name}`}>
+          <CitySearch
+            current={current}
+            guess={guess}
+            used={usedCities}
+            onCancel={() => setOpen(false)}
+            onPick={(c) => {
+              if (c !== current) onSet(c);
+              setOpen(false);
             }}
           />
-          {options.map((c) => (
-            <button key={c} type="button" className="tag-option" onClick={() => set(c)}>
-              📍 {c}
-              {c === guess && <span className="small muted">&nbsp;(guessed)</span>}
-              {c === current && <span className="small muted">&nbsp;(current)</span>}
-            </button>
-          ))}
-          {!exists && (
-            <button type="button" className="tag-option create" onClick={() => set(typed)}>
-              + Set “{typed}”
-            </button>
-          )}
-          {current && (
-            <button type="button" className="tag-option" onClick={() => set('')}>
-              ✕ Clear location
-            </button>
-          )}
-          {!options.length && !query && <span className="small muted">Type the city they live in, like Pasadena, CA.</span>}
         </span>
       )}
     </span>
@@ -742,9 +705,9 @@ export function People() {
     if (saved.scrollY) window.scrollTo(0, saved.scrollY);
   }, [rows, saved]);
 
-  const bulkCity = async () => {
-    const c = prompt(`City for ${selected.size.toLocaleString()} ${selected.size === 1 ? 'person' : 'people'} (e.g. Los Angeles, CA). Leave blank to clear.`, city && city !== '__none' ? city : '');
-    if (c === null) return;
+  const [bulkCityOpen, setBulkCityOpen] = useState(false);
+  const bulkCity = async (c: string) => {
+    setBulkCityOpen(false);
     await setCity(db, [...selected], c);
     setSelected(new Set());
     bump();
@@ -971,7 +934,7 @@ export function People() {
             </button>
           )}
           <span className="grow" />
-          <button type="button" className="btn secondary small" disabled={!selected.size} onClick={bulkCity}>
+          <button type="button" className="btn secondary small" disabled={!selected.size} onClick={() => setBulkCityOpen(true)}>
             📍 Set city
           </button>
           {filter === 'archived' ? (
@@ -1185,6 +1148,9 @@ export function People() {
       {rows && <Pager page={pg} pageSize={PAGE} count={rows.length} onChange={setPage} />}
       {rows && rows.length === 0 && <Empty>{search || tag || city || circle !== 'any' ? 'No matches.' : 'No one here yet.'}</Empty>}
 
+      <Modal open={bulkCityOpen} title={`City for ${selected.size.toLocaleString()} ${selected.size === 1 ? 'person' : 'people'}`} onClose={() => setBulkCityOpen(false)}>
+        {bulkCityOpen && <CitySearch used={cities.map((c) => c.city)} current={city && city !== '__none' ? city : null} onPick={bulkCity} onCancel={() => setBulkCityOpen(false)} />}
+      </Modal>
       <Modal open={!!mergePair} title="Merge these two?" onClose={() => setMergePair(null)}>
         {mergePair && (
           <div className="stack">
