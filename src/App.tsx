@@ -14,6 +14,8 @@ import { Trash } from './pages/Trash';
 import { Birthdays } from './pages/Birthdays';
 import { PhotoRound } from './pages/PhotoRound';
 import { Timeline } from './pages/Timeline';
+import { MapPage } from './pages/Map';
+import { EditSwitch } from './components/EditControls';
 import { Reminders } from './pages/Reminders';
 import { Sync } from './pages/Sync';
 
@@ -27,6 +29,7 @@ function Layout() {
     { to: '/', label: 'Inbox', icon: '📥', badge: inboxCount },
     { to: '/people', label: 'People', icon: '👥' },
     { to: '/timeline', label: 'Timeline', icon: '🗓' },
+    { to: '/map', label: 'Map', icon: '🗺' },
     { to: '/rank', label: 'Rank', icon: '🏆' },
     { to: '/reminders', label: 'Reminders', icon: '⏰' },
     { to: '/followers', label: 'Followers', icon: '📸' },
@@ -47,6 +50,7 @@ function Layout() {
             {!!l.badge && <span className="badge">{l.badge}</span>}
           </NavLink>
         ))}
+        <EditSwitch />
       </nav>
       <main className="main">
         {saveError && (
@@ -125,6 +129,7 @@ const router = createHashRouter([
       { path: '/birthdays', element: <Birthdays /> },
       { path: '/photos', element: <PhotoRound /> },
       { path: '/timeline', element: <Timeline /> },
+      { path: '/map', element: <MapPage /> },
       { path: '/reminders', element: <Reminders /> },
       { path: '/pipeline', element: <Pipeline /> },
       { path: '/sync', element: <Sync /> },

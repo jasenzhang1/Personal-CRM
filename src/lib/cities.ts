@@ -98,3 +98,44 @@ export function searchCities(db: CityDb, query: string, first: string[] = [], li
   }
   return tiers.flat().slice(0, limit).map((i) => cityAt(db, i));
 }
+
+/** Where a saved city is in the list: its exact label, or else the biggest city with that name in that state/country. */
+export function cityIndex(db: CityDb, label: string | null | undefined): number | null {
+  if (!label?.trim()) return null;
+  const exact = db.byLabel.get(label.trim().toLowerCase());
+  if (exact !== undefined) return exact;
+  // A bare name could be a state or country ("California", "China"), so only "City, Place" is looked up.
+  if (!label.includes(',')) return null;
+  const top = searchCities(db, label, [], 1)[0];
+  if (!top) return null;
+  const name = plain(label.split(',')[0]);
+  const i = db.byLabel.get(top.label.toLowerCase())!;
+  return db.names[i] === name ? i : null;
+}
+
+let coords: Promise<Float32Array> | null = null;
+/** Latitude/longitude of every city ([lat0, lng0, lat1, lng1, …]); only the map loads this. */
+export function loadCoords(): Promise<Float32Array> {
+  coords ??= import('@/data/cityCoords').then((m) => parseCoords(m.CITY_COORDS));
+  return coords;
+}
+
+export function parseCoords(text: string): Float32Array {
+  const lines = text.split('\n');
+  const out = new Float32Array(lines.length * 2);
+  lines.forEach((l, i) => {
+    const c = l.indexOf(',');
+    out[i * 2] = Number(l.slice(0, c));
+    out[i * 2 + 1] = Number(l.slice(c + 1));
+  });
+  return out;
+}
+
+/** Straight-line distance in miles. */
+export function milesBetween(a: [number, number], b: [number, number]): number {
+  const rad = Math.PI / 180;
+  const dLat = (b[0] - a[0]) * rad;
+  const dLng = (b[1] - a[1]) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLng / 2) ** 2;
+  return 3958.8 * 2 * Math.asin(Math.sqrt(h));
+}

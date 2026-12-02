@@ -24,7 +24,7 @@ npm run dev        # http://localhost:5173 — the terminal also prints a Networ
 
 ## Editing
 
-Everything is always editable. Every change is saved straight away and committed to your private GitHub data repo a second or two later (see *Where data lives*). There's no Save button.
+The app opens in view-only mode, so nothing changes by accident. On a computer, flip the **Edit** switch at the bottom left of the menu to make changes, and flip it off to save them; **Discard changes** under it throws them away. On a phone, use the **✎ Edit** / **Save** bar at the top of People. Saving commits your changes to your private GitHub data repo (see *Where data lives*).
 
 ## Importing contacts
 
@@ -74,6 +74,10 @@ The same person can end up in here twice, for example as an Instagram follower (
 Imports also try to avoid duplicates in the first place. An Instagram chat that doesn't match anyone by name is attached to the follower whose username spells that name (`jackiezhang26` → Jackie Zhang) or whose Instagram name matches, as long as exactly one follower fits. You can also merge anyone by hand from their page with **Merge with someone…**.
 
 Merging keeps everything from both copies: blank details are filled in, notes are combined, and tags, chats and call logs, rankings, pipeline history and import links all move to one person. Later imports of either account land on that person. A merge can't be undone, so download a backup before merging a lot at once.
+
+## Map
+
+**🗺 Map** (in the menu) shows who lives where: one bubble per city, bigger for more people. Click a bubble or a place in the list to see who lives there, closest friends first. **✈️ Plan a trip** asks where you're going and lists everyone within 10 to 250 miles, with how far each one is. Guessed locations (dashed bubbles) are included unless you untick them. The map uses OpenStreetMap; only the map area you're viewing is requested from it, never names.
 
 ## Timeline
 
