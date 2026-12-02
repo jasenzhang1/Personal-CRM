@@ -14,6 +14,12 @@
  */
 import { daysBetween, parseIsoDate } from './dates';
 
+/**
+ * The lowest score the game or activity can give anyone. 0 is kept for people you set aside
+ * yourself ("not close anymore", or typing 0): nothing automatic ever puts someone there.
+ */
+export const LOWEST = 0.1;
+
 /** How strongly a placed score follows later changes in activity (0.5 = half as fast). */
 export const DRIFT = 0.5;
 
@@ -81,7 +87,8 @@ export function scoreInfo(opts: { row?: RankedRow; hearts: number; activity: num
     return { score: estimateScore(activity, opts.hearts), placed: false, activity, drift: 0, drifting: false, growing: false };
   }
   const drift = round1(DRIFT * (activity - (row.act_at ?? activity)));
-  const score = round2(clamp(row.base + drift));
+  // A placed score never drifts down to 0 by itself: only you put someone at 0.
+  const score = row.base > 0 ? round2(Math.max(LOWEST, clamp(row.base + drift))) : 0;
   return {
     score,
     placed: true,
@@ -155,10 +162,12 @@ export function fitWeight(placed: boolean, answers: number): number {
  */
 export function fitWeb(start: Map<number, number>, comparisons: Comparison[], weight: (id: number) => number = () => 1): Map<number, number> {
   const s = new Map<number, number>();
-  for (const c of comparisons) for (const id of [c.a, c.b]) if (!s.has(id)) s.set(id, clamp(start.get(id) ?? 0));
+  // Answers never put anyone at 0 (that's for people you set aside yourself): LOWEST is the floor.
+  const floor = (n: number) => Math.max(LOWEST, clamp(n));
+  for (const c of comparisons) for (const id of [c.a, c.b]) if (!s.has(id)) s.set(id, floor(start.get(id) ?? 0));
   const give = new Map<number, number>();
   for (const id of s.keys()) give.set(id, 1 / Math.max(0.01, weight(id)));
-  /** Move `up` up and `down` down by `gap` in all, split by how easily each moves, within 0–10. */
+  /** Move `up` up and `down` down by `gap` in all, split by how easily each moves, within LOWEST–10. */
   const spread = (up: number, down: number, gap: number) => {
     const gu = give.get(up)!;
     const gd = give.get(down)!;
@@ -167,7 +176,7 @@ export function fitWeb(start: Map<number, number>, comparisons: Comparison[], we
     const su = s.get(up)!;
     const sd = s.get(down)!;
     if (su + du > 10) [dd, du] = [dd + su + du - 10, 10 - su];
-    if (sd - dd < 0) [du, dd] = [Math.min(10 - su, du + dd - sd), sd];
+    if (sd - dd < LOWEST) [du, dd] = [Math.min(10 - su, du + dd - (sd - LOWEST)), sd - LOWEST];
     s.set(up, su + du);
     s.set(down, sd - dd);
   };

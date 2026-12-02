@@ -107,9 +107,15 @@ export function TagInput({ value, onChange, suggestions }: { value: string[]; on
 /** 0–10 closeness. `guess` = estimated from activity, not yet confirmed by you (shown faded). */
 export function ScoreBadge({ score, rank, title, guess }: { score: number; rank?: number; title?: string; guess?: boolean }) {
   const level = score >= 7 ? 'high' : score >= 4 ? 'mid' : score > 0 ? 'low' : 'none';
+  // 0.0 means you set them aside yourself. Someone simply not scored yet shows a dash instead.
+  const unscored = guess && score <= 0;
   return (
-    <span className={`score ${level}${guess && score > 0 ? ' guess' : ''}`} title={title} aria-label={`Closeness score ${score.toFixed(1)} out of 10${guess ? ', estimated' : ''}`}>
-      <span className="score-num">{score.toFixed(1)}</span>
+    <span
+      className={`score ${level}${guess && score > 0 ? ' guess' : ''}`}
+      title={title}
+      aria-label={unscored ? 'No score yet' : `Closeness score ${score.toFixed(1)} out of 10${guess ? ', estimated' : ''}`}
+    >
+      <span className="score-num">{unscored ? '–' : score.toFixed(1)}</span>
       <span className="score-bar">
         <span style={{ width: `${score * 10}%` }} />
       </span>

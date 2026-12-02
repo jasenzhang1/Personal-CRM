@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from './types';
 
-const SCHEMA_VERSION = 15;
+const SCHEMA_VERSION = 16;
 
 /** Runs once when the database opens. Uses PRAGMA user_version for migrations. */
 export async function migrate(db: SQLiteDatabase): Promise<void> {
@@ -233,6 +233,15 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
         removed_at TEXT NOT NULL,
         PRIMARY KEY (source, external_id)
       );
+    `);
+  }
+
+  if (current < 16) {
+    // 0 is only for people you set aside yourself, which also forgets their answers. Anyone at 0
+    // who still has answers was pushed there by the old game: lift them to the lowest score.
+    await db.execAsync(`
+      UPDATE rankings SET base = 0.1
+      WHERE base < 0.1 AND person_id IN (SELECT a FROM comparisons UNION SELECT b FROM comparisons);
     `);
   }
 

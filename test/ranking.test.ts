@@ -78,6 +78,21 @@ test('the web, Elo-style: an answer moves scores only as far as it has to', () =
   assert.ok(Math.abs(s.get(3)! - 7.45) < 0.3, 'only a little');
 });
 
+test('answers and drift never put anyone at 0: that is only for people you set aside', () => {
+  // Losing at the very bottom: the loser stays at the lowest score, the winner moves up.
+  let s = fitWeb(new Map([[1, 0.1], [2, 0.1]]), [normalizeComparison(1, 2, 'x')]);
+  assert.ok(s.get(2)! >= 0.1 && s.get(1)! > s.get(2)!, `${[...s]}`);
+  // Someone on a 0 guess who loses still ends above 0.
+  s = fitWeb(new Map([[1, 3], [2, 0]]), [normalizeComparison(1, 2, 'x')]);
+  assert.ok(s.get(2)! >= 0.1, `${[...s]}`);
+  // Going quiet drifts a placed score down, but not to 0.
+  const quiet = scoreInfo({ row: { person_id: 1, base: 0.5, act_at: 8, ranked_at: '2026-01-01' }, hearts: 0, activity: 0 });
+  assert.equal(quiet.score, 0.1);
+  // Setting someone aside yourself keeps them at 0.
+  const aside = scoreInfo({ row: { person_id: 1, base: 0, act_at: 0, ranked_at: '2026-01-01' }, hearts: 0, activity: 5 });
+  assert.equal(aside.score, 0);
+});
+
 test('the web: circles are found and point at the answers to re-ask', () => {
   const comps = [normalizeComparison(1, 2, 'x'), normalizeComparison(2, 3, 'x')];
   assert.equal(findCycle([...comps, normalizeComparison(1, 3, 'x')], 1, 3), null);
