@@ -449,8 +449,9 @@ export function People() {
     created: { label: 'Added', mobileLabel: 'Added', width: '120px', min: 110, sortValue: (r) => r.created_at, render: (r) => formatDate(r.created_at.slice(0, 10)) },
   };
   const shownCols = COLUMN_ORDER.filter((k) => colKeys.includes(k)).map((k) => ({ key: k, ...columns[k] }));
-  const gridCols = ['44px', 'minmax(200px, 2.2fr)', ...shownCols.map((c) => c.width), ...(editing ? ['44px'] : [])].join(' ');
-  const tableMinWidth = 44 + 200 + shownCols.reduce((n, c) => n + c.min + 12, 0) + (editing ? 56 : 0);
+  // Last column: Archive always, Delete too while editing.
+  const gridCols = ['44px', 'minmax(200px, 2.2fr)', ...shownCols.map((c) => c.width), editing ? '84px' : '44px'].join(' ');
+  const tableMinWidth = 44 + 200 + shownCols.reduce((n, c) => n + c.min + 12, 0) + (editing ? 96 : 56);
   const filtersOn = filter !== 'all' || !!tag || !!city || circle !== 'any' || !!platform;
   const needNames = useQuery(async () => (await nameReviewList(db)).length, []) ?? 0;
   const dupes = useQuery(async () => (await listDuplicates(db)).filter((p) => p.strong).length, []) ?? 0;
@@ -973,7 +974,7 @@ export function People() {
                   </span>
                 ),
               )}
-              {editing && <span role="columnheader" aria-label="Delete" />}
+              <span role="columnheader" aria-label="Archive or delete" />
             </div>
             {rows.slice(pg * PAGE, (pg + 1) * PAGE).map((r, j) => {
               const i = pg * PAGE + j;
@@ -1048,13 +1049,23 @@ export function People() {
                       </span>
                     );
                   })}
-                  {editing && (
-                    <span role="cell" className="pt-cell pt-delete">
+                  <span role="cell" className="pt-cell pt-delete pt-actions">
+                    {/* Archive (or bring back) in one click, with Undo, like swiping left on a phone. */}
+                    <button
+                      type="button"
+                      className="btn ghost small icon-btn archive-btn"
+                      title={r.status === 'archived' ? `Unarchive ${r.name}: show them in People and Rank again` : `Archive ${r.name}: hide them from People and Rank (find them under Archived)`}
+                      aria-label={r.status === 'archived' ? `Unarchive ${r.name}` : `Archive ${r.name}`}
+                      onClick={() => void swipeAction.current(r, 'left')}
+                    >
+                      {r.status === 'archived' ? '↩' : '🗄'}
+                    </button>
+                    {editing && (
                       <button type="button" className="btn ghost small icon-btn" title={`Delete ${r.name}`} aria-label={`Delete ${r.name}`} onClick={() => removePeople([r.id], r.name)}>
                         🗑
                       </button>
-                    </span>
-                  )}
+                    )}
+                  </span>
                 </div>
               );
             })}

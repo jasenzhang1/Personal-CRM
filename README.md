@@ -94,7 +94,7 @@ Merging keeps everything from both copies: blank details are filled in, notes ar
 ## Archiving
 
 Archive people who aren't really people (clubs, shops, brands) or who don't matter to you anymore. They're hidden from People, Rank, name cleanup and duplicates, but kept, so a future import doesn't add them back. Ways to archive:
-- **🗄 Archive** on someone's page
+- **🗄** at the end of each row in the People table on a computer (one click, with Undo), or **🗄 Archive** on someone's page
 - **☑ Select** on People, then **Archive** in bulk. The **Looks like an organization** filter finds likely clubs and businesses.
 - **Not a person** on Clean up names
 - the Followers page

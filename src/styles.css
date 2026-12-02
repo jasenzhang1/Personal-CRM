@@ -811,3 +811,14 @@ kbd { font: inherit; font-size: 0.85em; padding: 1px 5px; border: 1px solid var(
 .switch-row:focus-visible .switch-track { outline: 2px solid var(--primary); outline-offset: 2px; }
 .switch-discard { align-self: flex-start; padding-left: 4px; }
 .map-panel { padding: 14px 16px; }
+/* Row actions on the computer table: Archive always, Delete while editing. Faint until the row is hovered. */
+.pt-actions { display: flex; gap: 2px; justify-content: flex-end; }
+.pt-actions .archive-btn:hover, .pt-actions .archive-btn:focus-visible { color: var(--primary); background: var(--primary-soft); }
+.pt-row:not(:hover) .pt-actions .icon-btn:not(:focus-visible) { opacity: 0.5; }
+.pt-actions .icon-btn { font-size: 16px; opacity: 0.85; }
+/* Pinned to the right edge like the name on the left, so Archive is reachable even when the table scrolls sideways. */
+@media (min-width: 860px) {
+  .pt-row > .pt-actions, .pt-head > :last-child { position: sticky; right: 0; z-index: 2; align-self: stretch; display: flex; align-items: center; justify-content: flex-end; background: var(--surface); }
+  .pt-head > :last-child { background: var(--surface-2); }
+  .people-table .pt-row:not(.pt-head):hover > .pt-actions { background: var(--surface-2); }
+}
