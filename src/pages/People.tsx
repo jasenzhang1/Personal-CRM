@@ -113,14 +113,17 @@ function ClipFade({ className, children }: { className: string; children: ReactN
 }
 
 /** A "+" in a table cell that opens a small search box under it (tags, location). */
-function usePlusPopup() {
+function usePlusPopup(width = 230, height = 320) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const box = useRef<HTMLSpanElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const place = () => {
     const r = btn.current?.getBoundingClientRect();
-    if (r) setPos({ top: r.bottom + 4, left: Math.max(8, Math.min(r.left, innerWidth - 246)) });
+    if (!r) return;
+    // Kept on screen: never off the right edge, and opened upward when there's no room below (phones).
+    const below = r.bottom + 4 + height <= innerHeight || r.top < height + 8;
+    setPos({ top: below ? r.bottom + 4 : r.top - 4 - height, left: Math.max(8, Math.min(r.left, innerWidth - width - 16)) });
   };
   useEffect(() => {
     if (!open) return;
@@ -146,7 +149,7 @@ function usePlusPopup() {
  * with a city, click the city to change or clear it. You pick from real cities (CitySearch).
  */
 function CityPicker({ person, guess, usedCities, onSet }: { person: PersonListRow; guess: string | null; usedCities: string[]; onSet: (city: string) => void }) {
-  const { open, setOpen, pos, box, btn, toggle } = usePlusPopup();
+  const { open, setOpen, pos, box, btn, toggle } = usePlusPopup(Math.min(280, innerWidth - 16), 340);
   const current = person.city ?? '';
   return (
     <span className="tag-adder" ref={box}>
@@ -624,6 +627,8 @@ export function People() {
     const onStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) return reset();
       if (swipe) return;
+      // The location picker and its search box: taps there are for picking a city.
+      if ((e.target as HTMLElement).closest('.pm-city')) return;
       const t = e.touches[0];
       const id = idAt(t.clientX, t.clientY);
       const row = rowsRef.current?.find((r) => r.id === id);
@@ -1133,6 +1138,14 @@ export function People() {
                     {r.nickname && <span className="nickname"> ({r.nickname})</span>}
                   </span>
                   {sub && <span className="pm-sub">{sub}</span>}
+                  {!selecting && (
+                    // Change their location right here, like the Location column on a computer.
+                    // Taps in it don't open the person.
+                    <span className="pm-city" onClick={(e) => e.preventDefault()}>
+                      <span aria-hidden>📍</span>
+                      {columns.city.render(r)}
+                    </span>
+                  )}
                 </span>
                 <span className="pm-score">
                   <ScoreBadge score={r.score} guess={r.guess} title={r.why} />
