@@ -423,11 +423,11 @@ code.copy { cursor: copy; }
 .score-bar { width: 48px; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
 .score-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--bar); }
 .score-rank { font-size: 11px; color: var(--muted); min-width: 4ch; }
-.score.band-1 { --bar: #258c5a; }
-.score.band-2 { --bar: #79a83b; }
+.score.band-1 { --bar: #c94b45; }
+.score.band-2 { --bar: #dd7538; }
 .score.band-3 { --bar: #d3a62e; }
-.score.band-4 { --bar: #dd7538; }
-.score.band-5 { --bar: #c94b45; }
+.score.band-4 { --bar: #79a83b; }
+.score.band-5 { --bar: #258c5a; }
 .score[class*='band-'] .score-num { color: var(--bar); }
 .score.guess .score-num, .score.guess .score-bar { opacity: 0.55; }
 .score.unscored .score-num { color: var(--muted); font-weight: 500; }
