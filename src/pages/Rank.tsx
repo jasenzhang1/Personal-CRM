@@ -133,10 +133,10 @@ export function Rank() {
     advance({ pool, comps, answered: 0, recent: [], focus: focusId !== undefined ? { id: focusId, asked: 0, total: n ? 5 : 7 } : undefined });
   };
 
-  /** "Jackie 5.2→6.4 · Sam 6.0→5.1" */
+  /** "Jackie 8.05→8.15 · Sam 8.20→8.05": two decimals, since answers move scores finely. */
   const moved = (before: Pool, after: Pool, ids: number[]) =>
     ids
-      .map((id) => `${firstName(after.people.get(id))} ${(before.scores.get(id)?.score ?? 0).toFixed(1)}→${(after.scores.get(id)?.score ?? 0).toFixed(1)}`)
+      .map((id) => `${firstName(after.people.get(id))} ${(before.scores.get(id)?.score ?? 0).toFixed(2)}→${(after.scores.get(id)?.score ?? 0).toFixed(2)}`)
       .join(' · ');
 
   const answer = async (st: Play, outcome: 'left' | 'right' | 'tie') => {

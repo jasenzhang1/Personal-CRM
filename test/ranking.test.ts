@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { migrate } from '../src/db/schema.ts';
 import { createPerson } from '../src/db/people.ts';
 import { activitySummary, listRanking, loadScores, logInteraction, removeRanking, setPlacement } from '../src/db/ranking.ts';
-import { activityScore, assignRanks, cyclePairs, findCycle, fitWeb, normalizeComparison, pairKey, pickPair, scoreInfo } from '../src/lib/ranking.ts';
+import { activityScore, assignRanks, cyclePairs, findCycle, fitWeb, fitWeight, normalizeComparison, pairKey, pickPair, scoreInfo } from '../src/lib/ranking.ts';
 import { parseChats } from '../src/sync/messages.ts';
 import { importChats } from '../src/sync/activity.ts';
 
@@ -53,6 +53,29 @@ test('the web: one answer flips two people, answers propagate to people never co
   // Scores stay on the 0–10 scale.
   const many = fitWeb(new Map([[1, 9.5], [2, 0.5], [3, 0.5], [4, 0.5]]), [2, 3, 4].map((o) => normalizeComparison(1, o, 'x')));
   for (const v of many.values()) assert.ok(v >= 0 && v <= 10);
+});
+
+test('the web, Elo-style: an answer moves scores only as far as it has to', () => {
+  const comp = (x: number, y: number) => normalizeComparison(x, y, 'x');
+  // Two people level at 8: one answer splits them by a tenth, not a whole point.
+  let s = fitWeb(new Map([[1, 8], [2, 8]]), [comp(1, 2)]);
+  assert.ok(s.get(1)! > s.get(2)! && s.get(1)! - s.get(2)! <= 0.11, `${[...s]}`);
+  assert.ok(Math.abs(s.get(1)! - 8) <= 0.06, 'barely moved');
+  // An upset near the top: 8.5 over 9 just swaps them past each other.
+  s = fitWeb(new Map([[1, 9], [2, 8.5]]), [comp(2, 1)]);
+  assert.ok(s.get(2)! > s.get(1)!, 'swapped');
+  assert.ok(s.get(1)! >= 8.6 && s.get(2)! <= 8.9, `${[...s]}`);
+  // Answers that agree with the order already change nothing.
+  const order = new Map([[1, 8.4], [2, 8.3], [3, 8.2], [4, 8.1]]);
+  s = fitWeb(order, [comp(1, 2), comp(2, 3), comp(3, 4)]);
+  assert.deepEqual([...s.values()], [8.4, 8.3, 8.2, 8.1]);
+  // Someone settled by many answers barely moves; a newcomer on a guess does the moving.
+  s = fitWeb(new Map([[1, 9], [2, 3]]), [comp(2, 1)], (id) => (id === 1 ? fitWeight(true, 12) : fitWeight(false, 0)));
+  assert.ok(s.get(1)! >= 8.8 && s.get(2)! > s.get(1)!, `${[...s]}`);
+  // Earlier answers stay true: pushing 2 down past 3, whom 2 was closer than, nudges 3 down too.
+  s = fitWeb(new Map([[1, 7], [2, 7.5], [3, 7.45]]), [comp(2, 3), comp(1, 2)]);
+  assert.ok(s.get(1)! > s.get(2)! && s.get(2)! > s.get(3)!, `${[...s]}`);
+  assert.ok(Math.abs(s.get(3)! - 7.45) < 0.3, 'only a little');
 });
 
 test('the web: circles are found and point at the answers to re-ask', () => {
@@ -285,6 +308,25 @@ test('Discord DMs match friends by user id; server channels ignored', async () =
   const [r] = await importChats(db, chats);
   assert.deepEqual([r.matched, r.skipped], [1, 1]);
   assert.equal((await activitySummary(db, f)).messagesAll, 2);
+});
+
+test('answering about someone does not make their score jump from activity drift', async () => {
+  const { recordComparison, refitWeb } = await import('../src/db/ranking.ts');
+  const db = fakeDb();
+  await migrate(db);
+  const [a, b] = [await createPerson(db, { name: 'A' }), await createPerson(db, { name: 'B' })];
+  const people = [a, b].map((id) => ({ id, closeness: 0, last_contacted: null }));
+  // A was placed at 6 when quiet; talking a lot since has drifted A's shown score up.
+  await setPlacement(db, a, 6, 0);
+  await setPlacement(db, b, 5, 4);
+  await db.runAsync('UPDATE rankings SET act_at = -4 WHERE person_id = ?', a);
+  let s = await loadScores(db, people);
+  const before = s.get(a)!.score;
+  assert.ok(before > 6, `drifted ${before}`);
+  await recordComparison(db, a, b, 'x'); // agrees with the order
+  await refitWeb(db, s, [a, b]);
+  s = await loadScores(db, people);
+  assert.ok(Math.abs(s.get(a)!.score - before) < 0.01, `${before} → ${s.get(a)!.score}`);
 });
 
 test('setting a score by hand sticks exactly, and forgets old comparisons so a refit cannot undo it', async () => {

@@ -4,6 +4,7 @@ import {
   activityScore,
   assignRanks,
   fitWeb,
+  fitWeight,
   normalizeComparison,
   scoreInfo,
   type ActivityDay,
@@ -65,34 +66,39 @@ export async function recordComparison(db: SQLiteDatabase, x: number, y: number,
 }
 
 /**
- * Refit everyone in the web from all answers and save their scores. `scores` gives each
- * person's current score and activity: someone entering the web for the first time starts from
- * their current (guessed) score. `touched` are the people in the answer just given: their
- * activity is re-measured from now, like a fresh placement. Returns the saved rows.
+ * Update scores after an answer: everyone in the web moves as little as possible, from their
+ * score right now, so that all your answers hold (see fitWeb). People in many answers are
+ * settled and move less. `scores` gives each person's current score and activity. `touched` are
+ * the people in the answer just given: their activity is re-measured from now, like a fresh
+ * placement (their score itself doesn't jump). Returns the saved rows.
  */
 export async function refitWeb(db: SQLiteDatabase, scores: Map<number, ScoreInfo>, touched: number[]): Promise<Map<number, RankedRow>> {
   const comparisons = await listComparisons(db);
   const rows = new Map((await db.getAllAsync<RankedRow & { prior: number | null }>('SELECT * FROM rankings')).map((r) => [r.person_id, r]));
-  const priors = new Map<number, number>();
+  const start = new Map<number, number>();
+  const answers = new Map<number, number>();
   for (const c of comparisons)
     for (const id of [c.a, c.b]) {
-      const r = rows.get(id);
-      priors.set(id, r ? (r.prior ?? r.base) : (scores.get(id)?.score ?? 0));
+      answers.set(id, (answers.get(id) ?? 0) + 1);
+      start.set(id, scores.get(id)?.score ?? rows.get(id)?.base ?? 0);
     }
-  const fitted = fitWeb(priors, comparisons);
+  const fitted = fitWeb(start, comparisons, (id) => fitWeight(rows.has(id), answers.get(id)! - (touched.includes(id) ? 1 : 0)));
   const t = now();
   const out = new Map<number, RankedRow>();
   await db.withTransactionAsync(async () => {
-    for (const [id, base] of fitted) {
+    for (const [id, score] of fitted) {
       const r = rows.get(id);
-      const activity = scores.get(id)?.activity ?? 0;
+      const info = scores.get(id);
+      const activity = info?.activity ?? 0;
       const fresh = !r || touched.includes(id);
+      // Untouched people keep drifting with activity: store their score without the drift.
+      const base = fresh ? score : Math.round((score - (info?.drift ?? 0)) * 100) / 100;
       const row: RankedRow = { person_id: id, base, act_at: fresh ? activity : r.act_at, ranked_at: fresh ? t : r.ranked_at };
-      if (r && r.base === base && !fresh) continue;
+      if (r && !fresh && Math.abs(r.base - base) < 0.005) continue;
       await db.runAsync(
         `INSERT INTO rankings (person_id, base, act_at, ranked_at, prior) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (person_id) DO UPDATE SET base = excluded.base, act_at = excluded.act_at, ranked_at = excluded.ranked_at`,
-        id, base, row.act_at, row.ranked_at, priors.get(id)!,
+        id, base, row.act_at, row.ranked_at, start.get(id)!,
       );
       out.set(id, row);
     }

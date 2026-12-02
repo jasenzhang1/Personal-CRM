@@ -4,9 +4,10 @@
  * - Everyone starts with an **estimate** from how much you talk (messages, calls, hangouts),
  *   so the list is already roughly in order on day one.
  * - The comparison game ("who are you closer to?") builds a **web** of answers between many
- *   different people. Scores are fitted to all answers at once (see fitWeb), so one answer can
- *   move people you never compared directly. Answers that go in a circle are caught (findCycle)
- *   and asked again.
+ *   different people. Each answer moves scores Elo-style, only as much as it has to (see fitWeb):
+ *   people you've compared often are settled and barely move, and every earlier answer is kept
+ *   true, so one answer can nudge people you never compared directly. Answers that go in a
+ *   circle are caught (findCycle) and asked again.
  * - After that, a placed score keeps **drifting** with activity: talk a lot more than when you
  *   last compared them and it rises; go quiet and it falls.
  * - "Not close anymore" drops someone straight to 0.
@@ -129,41 +130,67 @@ export function normalizeComparison(x: number, y: number, outcome: 'x' | 'y' | '
   return { a, b, result };
 }
 
-/** How strongly answers pull scores apart vs. how strongly each person stays near their starting guess. */
-const FIT = { k: 1, prior: 0.08, tie: 0.3 };
+/**
+ * How finely answers move scores. "Closer to A than B" only needs A a little above B (`margin`);
+ * "about the same" only needs them within `tie` of each other.
+ */
+export const FIT = { margin: 0.1, tie: 0.3, sweeps: 200 };
 
 /**
- * Scores from every answer at once (a Bradley–Terry fit on the 0–10 scale). Each person starts
- * at `priors` (their guess from activity, or an earlier placement); each "closer to A than B"
- * pulls A up and B down until the scores agree with your answers, each "about the same" pulls
- * the two together. One answer is enough to flip two people's order; contradictory answers
- * settle in between. Only people in `comparisons` are returned.
+ * How hard someone is to move, Elo-style: the more answers they're in, the more settled their
+ * score, so a new answer moves them less. Someone still on a guess from activity moves most.
  */
-export function fitWeb(priors: Map<number, number>, comparisons: Comparison[], iterations = 300): Map<number, number> {
+export function fitWeight(placed: boolean, answers: number): number {
+  return placed ? 1 + answers / 2 : 0.2;
+}
+
+/**
+ * Scores after your answers, moving everyone as little as possible from where they are now
+ * (`start`). An answer that already agrees with the order changes nothing; one that disagrees
+ * swaps the two just past each other (by `FIT.margin`), the less settled one (lower `weight`)
+ * doing most of the moving. Every earlier answer is kept true too: if someone moves past a
+ * person they were compared with, that person is nudged along just enough. Answers that go in
+ * a circle can't all be true, so those people settle in between. Only people in `comparisons`
+ * are returned.
+ */
+export function fitWeb(start: Map<number, number>, comparisons: Comparison[], weight: (id: number) => number = () => 1): Map<number, number> {
   const s = new Map<number, number>();
-  const prior = (id: number) => priors.get(id) ?? 0;
-  for (const c of comparisons) for (const id of [c.a, c.b]) if (!s.has(id)) s.set(id, prior(id));
-  // Diagonal (Newton-style) step size per person, so busy people don't overshoot.
-  const curve = new Map<number, number>();
-  for (const id of s.keys()) curve.set(id, 2 * FIT.prior);
-  for (const c of comparisons)
-    for (const id of [c.a, c.b]) curve.set(id, curve.get(id)! + (c.result === 'tie' ? 2 * FIT.tie : (FIT.k * FIT.k) / 4));
-  for (let it = 0; it < iterations; it++) {
-    const g = new Map<number, number>();
-    for (const [id, v] of s) g.set(id, 2 * FIT.prior * (v - prior(id)));
+  for (const c of comparisons) for (const id of [c.a, c.b]) if (!s.has(id)) s.set(id, clamp(start.get(id) ?? 0));
+  const give = new Map<number, number>();
+  for (const id of s.keys()) give.set(id, 1 / Math.max(0.01, weight(id)));
+  /** Move `up` up and `down` down by `gap` in all, split by how easily each moves, within 0–10. */
+  const spread = (up: number, down: number, gap: number) => {
+    const gu = give.get(up)!;
+    const gd = give.get(down)!;
+    let du = (gap * gu) / (gu + gd);
+    let dd = gap - du;
+    const su = s.get(up)!;
+    const sd = s.get(down)!;
+    if (su + du > 10) [dd, du] = [dd + su + du - 10, 10 - su];
+    if (sd - dd < 0) [du, dd] = [Math.min(10 - su, du + dd - sd), sd];
+    s.set(up, su + du);
+    s.set(down, sd - dd);
+  };
+  for (let sweep = 0; sweep < FIT.sweeps; sweep++) {
+    let worst = 0;
     for (const c of comparisons) {
       const d = s.get(c.a)! - s.get(c.b)!;
       if (c.result === 'tie') {
-        g.set(c.a, g.get(c.a)! + 2 * FIT.tie * d);
-        g.set(c.b, g.get(c.b)! - 2 * FIT.tie * d);
+        const over = Math.abs(d) - FIT.tie;
+        if (over <= 1e-6) continue;
+        worst = Math.max(worst, over);
+        // Pull the two together until they're within `tie`.
+        if (d > 0) spread(c.b, c.a, over);
+        else spread(c.a, c.b, over);
         continue;
       }
       const [w, l] = c.result === 'a' ? [c.a, c.b] : [c.b, c.a];
-      const push = FIT.k * (1 - 1 / (1 + Math.exp(-FIT.k * (s.get(w)! - s.get(l)!))));
-      g.set(w, g.get(w)! - push);
-      g.set(l, g.get(l)! + push);
+      const short = FIT.margin - (s.get(w)! - s.get(l)!);
+      if (short <= 1e-6) continue;
+      worst = Math.max(worst, short);
+      spread(w, l, short);
     }
-    for (const [id, v] of s) s.set(id, clamp(v - (0.8 * g.get(id)!) / curve.get(id)!));
+    if (worst < 1e-4) break;
   }
   for (const [id, v] of s) s.set(id, round2(v));
   return s;
