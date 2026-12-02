@@ -778,6 +778,11 @@ kbd { font: inherit; font-size: 0.85em; padding: 1px 5px; border: 1px solid var(
 /* Map page: the map beside a panel listing people (stacked on phones). */
 .map-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
 .people-map { height: calc(100vh - 170px); min-height: 420px; padding: 0; overflow: hidden; z-index: 0; }
+.people-map .leaflet-tile { filter: saturate(0.55) contrast(0.92); }
+.map-city-search { position: relative; width: min(300px, 58vw); }
+.map-city-search .input { width: 100%; }
+.map-city-results { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; width: 100%; padding: 6px; box-shadow: var(--shadow-lg); }
+.map-city-results .city-option { width: 100%; }
 .map-panel { max-height: calc(100vh - 170px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .map-panel h2 { margin: 0; font-size: 17px; }
 .map-panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -795,6 +800,7 @@ kbd { font: inherit; font-size: 0.85em; padding: 1px 5px; border: 1px solid var(
   .map-layout { grid-template-columns: 1fr; }
   .people-map { height: 70vh; height: 70dvh; min-height: 320px; }
   .map-panel { max-height: none; }
+  .map-city-search { width: min(240px, 60vw); }
 }
 
 /* The Edit switch at the bottom of the computer menu: a horizontal light switch. On = editing, off = saved. */

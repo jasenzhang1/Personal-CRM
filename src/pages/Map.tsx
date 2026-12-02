@@ -1,27 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { Map as LeafletMap, LayerGroup } from 'leaflet';
-import { Avatar, Modal, PageHead, ScoreBadge } from '@/components/ui';
-import { CitySearch } from '@/components/CitySearch';
+import { Avatar, PageHead, ScoreBadge } from '@/components/ui';
 import { listPeople, type PersonListRow } from '@/db/people';
 import { loadScores } from '@/db/ranking';
-import { cityIndex, loadCities, loadCoords, milesBetween, scatter, type CityDb } from '@/lib/cities';
+import { cityIndex, loadCities, loadCoords, scatter, searchCities, type CityDb } from '@/lib/cities';
 import { guessCity } from '@/lib/location';
 import { useQuery, useStore } from '@/lib/store';
 
 /**
  * Who lives where, on a map: one bubble per city, sized by how many people live there. Zoom in
  * (pinch on a phone) and the bubbles turn into each person's photo, spread around their city so
- * people in the same place don't stack. Planning a trip? Pick the city and a distance to list everyone nearby, closest friends first.
+ * people in the same place don't stack.
  */
 
 type Who = { p: PersonListRow; score: number; guess: boolean; guessed: boolean };
 type Place = { idx: number; label: string; at: [number, number]; people: Who[] };
 
-const RADII = [10, 25, 50, 100, 250];
 /** From this zoom in, each person gets their own pin instead of a bubble per city. */
 const PEOPLE_ZOOM = 9;
-const OSM = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+/** A deliberately quiet basemap so people's faces, not roads and terrain, do the talking. */
+const CARTO_LIGHT = 'https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png';
 
 export function MapPage() {
   const { db } = useStore();
@@ -35,12 +34,7 @@ export function MapPage() {
     Promise.all([loadCities(), loadCoords()]).then(([cities, xy]) => setGeo({ cities, xy }), () => setFailed(true));
   }, []);
   const [withGuesses, setWithGuesses] = useState(true);
-  // Closer friends get bigger pins (remembered on this device).
-  const [bySize, setBySize] = useState(() => localStorage.getItem('map_size_by_closeness') !== '0');
   const [selected, setSelected] = useState<string | null>(null);
-  const [trip, setTrip] = useState<string | null>(null);
-  const [radius, setRadius] = useState(50);
-  const [picking, setPicking] = useState(false);
 
   const { places, unplaced } = useMemo(() => {
     const byIdx = new Map<number, Place>();
@@ -63,61 +57,23 @@ export function MapPage() {
     return { places: places.sort((a, b) => b.people.length - a.people.length), unplaced };
   }, [geo, data, withGuesses]);
 
-  const tripAt = useMemo(() => {
-    if (!trip || !geo) return null;
-    const i = cityIndex(geo.cities, trip);
+  const selectedAt = useMemo(() => {
+    if (!selected || !geo) return null;
+    const i = cityIndex(geo.cities, selected);
     return i === null ? null : ([geo.xy[i * 2], geo.xy[i * 2 + 1]] as [number, number]);
-  }, [trip, geo]);
-
-  // Everyone within the trip's radius, closest friends first.
-  const nearby = useMemo(() => {
-    if (!tripAt) return [];
-    return places
-      .map((pl) => ({ pl, miles: milesBetween(tripAt, pl.at) }))
-      .filter((x) => x.miles <= radius)
-      .flatMap(({ pl, miles }) => pl.people.map((w) => ({ ...w, place: pl.label, miles })))
-      .sort((a, b) => b.score - a.score);
-  }, [tripAt, places, radius]);
-
-  const placed = places.reduce((n, pl) => n + pl.people.length, 0);
+  }, [selected, geo]);
   const selectedPlace = places.find((pl) => pl.label === selected) ?? null;
 
   return (
     <div className="page map-page">
-      <PageHead title="Map" sub={data && geo ? `${placed.toLocaleString()} people in ${places.length.toLocaleString()} places` : 'Loading…'}>
-        <button type="button" className="btn primary" onClick={() => setPicking(true)}>
-          ✈️ Plan a trip
-        </button>
+      <PageHead title="Map">
+        <MapCitySearch cities={geo?.cities ?? null} used={places.slice(0, 8).map((pl) => pl.label)} onPick={setSelected} />
       </PageHead>
       {failed && <p className="empty">Couldn’t load the city list. Check your connection and reload.</p>}
       <div className="map-layout">
-        <PeopleMap places={places} selected={selected} onSelect={setSelected} trip={tripAt} radius={radius} bySize={bySize} />
+        <PeopleMap places={places} selected={selected} onSelect={setSelected} focus={selectedAt} />
         <aside className="card map-panel">
-          {trip ? (
-            <>
-              <div className="map-panel-head">
-                <h2>Near {trip}</h2>
-                <button type="button" className="link-btn small" onClick={() => setTrip(null)}>
-                  ✕ End trip
-                </button>
-              </div>
-              <label className="small muted map-radius">
-                Within{' '}
-                <select className="input" value={radius} onChange={(e) => setRadius(Number(e.target.value))}>
-                  {RADII.map((r) => (
-                    <option key={r} value={r}>
-                      {r} miles
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {nearby.length ? (
-                <PeopleList people={nearby.map((w) => ({ ...w, where: `${w.place}${w.miles >= 1 ? ` · ${Math.round(w.miles)} mi` : ''}` }))} />
-              ) : (
-                <p className="small muted">Nobody within {radius} miles yet. Try a bigger distance.</p>
-              )}
-            </>
-          ) : selectedPlace ? (
+          {selectedPlace ? (
             <>
               <div className="map-panel-head">
                 <h2>{selectedPlace.label}</h2>
@@ -149,17 +105,6 @@ export function MapPage() {
             <label>
               <input type="checkbox" checked={withGuesses} onChange={(e) => setWithGuesses(e.target.checked)} /> Include guessed locations (from area codes and school emails)
             </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={bySize}
-                onChange={(e) => {
-                  setBySize(e.target.checked);
-                  localStorage.setItem('map_size_by_closeness', e.target.checked ? '1' : '0');
-                }}
-              />{' '}
-              Bigger circles for people you’re closer to (zoom in to see each person)
-            </label>
             {unplaced > 0 && (
               <span>
                 {unplaced.toLocaleString()} {unplaced === 1 ? 'person has' : 'people have'} no location. <Link to="/people">Add them on People →</Link>
@@ -168,18 +113,46 @@ export function MapPage() {
           </div>
         </aside>
       </div>
-      <Modal open={picking} title="Where are you going?" onClose={() => setPicking(false)}>
-        {picking && (
-          <CitySearch
-            used={places.slice(0, 8).map((pl) => pl.label)}
-            onCancel={() => setPicking(false)}
-            onPick={(c) => {
-              setPicking(false);
-              if (c) setTrip(c);
-            }}
-          />
-        )}
-      </Modal>
+    </div>
+  );
+}
+
+function MapCitySearch({ cities, used, onPick }: { cities: CityDb | null; used: string[]; onPick: (city: string) => void }) {
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const options = cities ? searchCities(cities, query, used).slice(0, 6) : [];
+  const choose = (city: string) => {
+    setQuery(city);
+    setOpen(false);
+    onPick(city);
+  };
+  return (
+    <div className="map-city-search">
+      <input
+        className="input"
+        value={query}
+        placeholder="Search for a city"
+        aria-label="Search for a city"
+        onFocus={() => setOpen(true)}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setOpen(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && options[0]) choose(options[0].label);
+          if (e.key === 'Escape') setOpen(false);
+        }}
+      />
+      {open && options.length > 0 && (
+        <div className="card map-city-results" role="listbox" aria-label="City matches">
+          {options.map((city) => (
+            <button key={city.label} type="button" className="city-option" onMouseDown={(e) => e.preventDefault()} onClick={() => choose(city.label)}>
+              <span className="city-name">{city.label}</span>
+              {city.sub && <span className="city-sub">{city.sub}</span>}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -211,16 +184,12 @@ function PeopleMap({
   places,
   selected,
   onSelect,
-  trip,
-  radius,
-  bySize,
+  focus,
 }: {
   places: Place[];
   selected: string | null;
   onSelect: (label: string) => void;
-  trip: [number, number] | null;
-  radius: number;
-  bySize: boolean;
+  focus: [number, number] | null;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<LeafletMap | null>(null);
@@ -240,7 +209,7 @@ function PeopleMap({
       const lf = (mod as unknown as { default?: typeof import('leaflet') }).default ?? mod;
       L.current = lf;
       map.current = lf.map(el.current, { worldCopyJump: true }).setView([37.5, -96], 4);
-      lf.tileLayer(OSM, { maxZoom: 18, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map.current);
+      lf.tileLayer(CARTO_LIGHT, { maxZoom: 18, subdomains: 'abcd', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>' }).addTo(map.current);
       layer.current = lf.layerGroup().addTo(map.current);
       bubbles.current = lf.layerGroup();
       pins.current = lf.layerGroup();
@@ -289,8 +258,8 @@ function PeopleMap({
         .addTo(bubbles.current!);
       // Everyone's own pin, for when you zoom in. Best friends are drawn on top.
       pl.people.forEach(({ p, guessed, score }, i) => {
-        // 0–10 closeness → 28–60 px across, when sized by closeness.
-        const size = bySize ? Math.round(28 + Math.max(0, Math.min(10, score)) * 3.2) : 36;
+        // 0–10 closeness → 28–60 px across.
+        const size = Math.round(28 + Math.max(0, Math.min(10, score)) * 3.2);
         const at = pl.people.length === 1 && !guessed ? pl.at : scatter(pl.at, pl.idx, p.id);
         // Initials underneath; the photo (if any) covers them, and hides itself if it won't load.
         const h = hue(p.name);
@@ -311,21 +280,17 @@ function PeopleMap({
           .addTo(pins.current!);
       });
     }
-    if (trip) {
-      const circle = lf.circle(trip, { radius: radius * 1609.34, color, weight: 2, fillOpacity: 0.05 }).addTo(layer.current);
-      map.current.fitBounds(circle.getBounds(), { padding: [20, 20] });
-    } else if (!fitted.current && places.length) {
+    if (!fitted.current && places.length) {
       // First time: show where most of your people are (the top places), not every far-off one.
       const top = places.slice(0, 15).map((pl) => pl.at);
       map.current.fitBounds(lf.latLngBounds(top), { padding: [30, 30], maxZoom: 10 });
       fitted.current = true;
     }
-  }, [ready, places, selected, trip, radius, bySize]);
+  }, [ready, places, selected]);
 
   useEffect(() => {
-    const pl = places.find((x) => x.label === selected);
-    if (pl && map.current && !trip) map.current.flyTo(pl.at, Math.max(map.current.getZoom(), 10), { duration: 0.6 });
-  }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (focus && map.current) map.current.flyTo(focus, Math.max(map.current.getZoom(), 10), { duration: 0.6 });
+  }, [focus]);
 
   return <div ref={el} className="card people-map" role="region" aria-label="Map of where people live" />;
 }
