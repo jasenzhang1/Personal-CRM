@@ -826,3 +826,7 @@ kbd { font: inherit; font-size: 0.85em; padding: 1px 5px; border: 1px solid var(
 .pt-city-line { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .pt-cell.pt-city { overflow: visible !important; text-overflow: clip !important; }
 .pt-city-line .city-btn { max-width: none; overflow: visible; }
+/* Viewing: the Archive/Delete column keeps its space but shows nothing, so turning Edit on moves nothing. */
+.pt-actions.hidden-actions { visibility: hidden; }
+.pt-actions .icon-btn { padding: 4px 5px; }
+.pt-actions { gap: 0; }

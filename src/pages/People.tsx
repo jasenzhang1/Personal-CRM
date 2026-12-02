@@ -455,8 +455,9 @@ export function People() {
     sources: {
       label: 'Connected on',
       sortValue: (r) => r.sources.length,
-      width: `${Math.max(sourceCols.length, 1) * 28 + 8}px`,
-      min: Math.max(sourceCols.length, 1) * 28 + 8,
+      // Wide enough for its icons, and never narrower than its own heading ("Connected on ↕").
+      width: `${Math.max(Math.max(sourceCols.length, 1) * 28 + 8, 104)}px`,
+      min: Math.max(Math.max(sourceCols.length, 1) * 28 + 8, 104),
       render: (r) => (
         <span className="source-grid" style={{ gridTemplateColumns: `repeat(${Math.max(sourceCols.length, 1)}, 26px)` }}>
           {sourceCols.map((x) => (
@@ -490,12 +491,12 @@ export function People() {
     created: { label: 'Added', mobileLabel: 'Added', width: '120px', min: 110, sortValue: (r) => r.created_at, render: (r) => formatDate(r.created_at.slice(0, 10)) },
   };
   const shownCols = COLUMN_ORDER.filter((k) => colKeys.includes(k)).map((k) => ({ key: k, ...columns[k] }));
-  // Last column: Archive always, Delete too while editing.
-  const gridCols = ['44px', 'minmax(200px, 2.2fr)', ...shownCols.map((c) => c.width), editing ? '84px' : '44px'].join(' ');
+  // Last column: Archive and Delete. Always the same width; the buttons only show while editing.
+  const gridCols = ['44px', 'minmax(190px, 2.2fr)', ...shownCols.map((c) => c.width), '56px'].join(' ');
   // The narrowest the grid can be: each column's fixed width (or its minmax minimum), the 12px gaps and
   // the row's 14px right padding. Any narrower and rows overflow their background, so the table scrolls sideways instead.
   const colMin = (c: { width: string; min: number }) => Number(/^(?:minmax\()?(\d+)px/.exec(c.width)?.[1] ?? c.min);
-  const tableMinWidth = 44 + 12 + 200 + shownCols.reduce((n, c) => n + colMin(c) + 12, 0) + (editing ? 84 : 44) + 14;
+  const tableMinWidth = 44 + 12 + 190 + shownCols.reduce((n, c) => n + colMin(c) + 12, 0) + 56 + 14;
   const filtersOn = filter !== 'all' || !!tag || !!city || circle !== 'any' || !!platform;
   const needNames = useQuery(async () => (await nameReviewList(db)).length, []) ?? 0;
   const dupes = useQuery(async () => (await listDuplicates(db)).filter((p) => p.strong).length, []) ?? 0;
@@ -1093,10 +1094,12 @@ export function People() {
                       </span>
                     );
                   })}
-                  <span role="cell" className="pt-cell pt-delete pt-actions">
+                  {/* Always laid out, so turning Edit on only makes the buttons appear: nothing moves. */}
+                  <span role="cell" className={`pt-cell pt-delete pt-actions${editing ? '' : ' hidden-actions'}`} aria-hidden={!editing || undefined}>
                     {/* Archive (or bring back) in one click, with Undo, like swiping left on a phone. */}
                     <button
                       type="button"
+                      tabIndex={editing ? undefined : -1}
                       className="btn ghost small icon-btn archive-btn"
                       title={r.status === 'archived' ? `Unarchive ${r.name}: show them in People and Rank again` : `Archive ${r.name}: hide them from People and Rank (find them under Archived)`}
                       aria-label={r.status === 'archived' ? `Unarchive ${r.name}` : `Archive ${r.name}`}
@@ -1104,11 +1107,9 @@ export function People() {
                     >
                       {r.status === 'archived' ? '↩' : '🗄'}
                     </button>
-                    {editing && (
-                      <button type="button" className="btn ghost small icon-btn" title={`Delete ${r.name}`} aria-label={`Delete ${r.name}`} onClick={() => removePeople([r.id], r.name)}>
-                        🗑
-                      </button>
-                    )}
+                    <button type="button" tabIndex={editing ? undefined : -1} className="btn ghost small icon-btn" title={`Delete ${r.name}`} aria-label={`Delete ${r.name}`} onClick={() => removePeople([r.id], r.name)}>
+                      🗑
+                    </button>
                   </span>
                 </div>
               );
