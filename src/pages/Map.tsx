@@ -5,19 +5,22 @@ import { Avatar, Modal, PageHead, ScoreBadge } from '@/components/ui';
 import { CitySearch } from '@/components/CitySearch';
 import { listPeople, type PersonListRow } from '@/db/people';
 import { loadScores } from '@/db/ranking';
-import { cityIndex, loadCities, loadCoords, milesBetween, type CityDb } from '@/lib/cities';
+import { cityIndex, loadCities, loadCoords, milesBetween, scatter, type CityDb } from '@/lib/cities';
 import { guessCity } from '@/lib/location';
 import { useQuery, useStore } from '@/lib/store';
 
 /**
- * Who lives where, on a map: one bubble per city, sized by how many people live there.
- * Planning a trip? Pick the city and a distance to list everyone nearby, closest friends first.
+ * Who lives where, on a map: one bubble per city, sized by how many people live there. Zoom in
+ * (pinch on a phone) and the bubbles turn into each person's photo, spread around their city so
+ * people in the same place don't stack. Planning a trip? Pick the city and a distance to list everyone nearby, closest friends first.
  */
 
 type Who = { p: PersonListRow; score: number; guess: boolean; guessed: boolean };
 type Place = { idx: number; label: string; at: [number, number]; people: Who[] };
 
 const RADII = [10, 25, 50, 100, 250];
+/** From this zoom in, each person gets their own pin instead of a bubble per city. */
+const PEOPLE_ZOOM = 9;
 const OSM = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 export function MapPage() {
@@ -195,6 +198,8 @@ function PeopleMap({ places, selected, onSelect, trip, radius }: { places: Place
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<LeafletMap | null>(null);
   const layer = useRef<LayerGroup | null>(null);
+  const bubbles = useRef<LayerGroup | null>(null);
+  const pins = useRef<LayerGroup | null>(null);
   const L = useRef<typeof import('leaflet') | null>(null);
   const fitted = useRef(false);
   const [ready, setReady] = useState(false);
@@ -210,6 +215,18 @@ function PeopleMap({ places, selected, onSelect, trip, radius }: { places: Place
       map.current = lf.map(el.current, { worldCopyJump: true }).setView([37.5, -96], 4);
       lf.tileLayer(OSM, { maxZoom: 18, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map.current);
       layer.current = lf.layerGroup().addTo(map.current);
+      bubbles.current = lf.layerGroup();
+      pins.current = lf.layerGroup();
+      // Zoomed out: a bubble per city. Zoomed in: everyone's own pin.
+      const swap = () => {
+        const m = map.current;
+        if (!m || !bubbles.current || !pins.current) return;
+        const close = m.getZoom() >= PEOPLE_ZOOM;
+        (close ? bubbles.current : pins.current).remove();
+        (close ? pins.current : bubbles.current).addTo(m);
+      };
+      map.current.on('zoomend', swap);
+      swap();
       // The page may still be laying out: measure again so every tile gets drawn.
       setTimeout(() => map.current?.invalidateSize(), 200);
       setReady(true);
@@ -225,6 +242,8 @@ function PeopleMap({ places, selected, onSelect, trip, radius }: { places: Place
     const lf = L.current;
     if (!ready || !lf || !map.current || !layer.current) return;
     layer.current.clearLayers();
+    bubbles.current?.clearLayers();
+    pins.current?.clearLayers();
     const css = getComputedStyle(document.documentElement);
     const color = css.getPropertyValue('--primary').trim() || '#4f46e5';
     for (const pl of places) {
@@ -240,7 +259,27 @@ function PeopleMap({ places, selected, onSelect, trip, radius }: { places: Place
       })
         .bindTooltip(`${pl.label} · ${n} ${n === 1 ? 'person' : 'people'}${allGuessed ? ' (guessed)' : ''}`)
         .on('click', () => select.current(pl.label))
-        .addTo(layer.current);
+        .addTo(bubbles.current!);
+      // Everyone's own pin, for when you zoom in. Best friends are drawn on top.
+      pl.people.forEach(({ p, guessed }, i) => {
+        const at = pl.people.length === 1 && !guessed ? pl.at : scatter(pl.at, pl.idx, p.id);
+        // Initials underneath; the photo (if any) covers them, and hides itself if it won't load.
+        const h = hue(p.name);
+        const face =
+          `<span style="background:hsl(${h} 55% 85%);color:hsl(${h} 45% 28%)">${esc(initials(p.name))}</span>` +
+          (p.photo ? `<img src="${esc(p.photo)}" alt="" loading="lazy" onerror="this.remove()">` : '');
+        lf.marker(at, {
+          icon: lf.divIcon({ className: `map-pin${guessed ? ' guessed' : ''}`, html: face, iconSize: [36, 36], iconAnchor: [18, 18], popupAnchor: [0, -18] }),
+          zIndexOffset: (pl.people.length - i) * 10,
+          title: p.name,
+          alt: p.name,
+        })
+          .bindTooltip(esc(p.name), { direction: 'top', offset: [0, -18] })
+          .bindPopup(
+            `<a class="map-pop" href="#/person/${p.id}"><strong>${esc(p.name)}</strong><span>${esc(pl.label)}${guessed ? ' · guessed' : ''}</span><span class="map-pop-open">Open →</span></a>`,
+          )
+          .addTo(pins.current!);
+      });
     }
     if (trip) {
       const circle = lf.circle(trip, { radius: radius * 1609.34, color, weight: 2, fillOpacity: 0.05 }).addTo(layer.current);
@@ -255,8 +294,22 @@ function PeopleMap({ places, selected, onSelect, trip, radius }: { places: Place
 
   useEffect(() => {
     const pl = places.find((x) => x.label === selected);
-    if (pl && map.current && !trip) map.current.flyTo(pl.at, Math.max(map.current.getZoom(), 9), { duration: 0.6 });
+    if (pl && map.current && !trip) map.current.flyTo(pl.at, Math.max(map.current.getZoom(), 10), { duration: 0.6 });
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <div ref={el} className="card people-map" role="region" aria-label="Map of where people live" />;
 }
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => [...w][0]?.toUpperCase())
+    .join('') || '?';
+const hue = (s: string) => {
+  let h = 0;
+  for (const ch of s.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return h;
+};

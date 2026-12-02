@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as data from '../src/data/cities.ts';
-import { findCity, parseCities, searchCities } from '../src/lib/cities.ts';
+import { findCity, milesBetween, parseCities, scatter, searchCities } from '../src/lib/cities.ts';
 
 const db = parseCities(data);
 const labels = (q: string, first?: string[]) => searchCities(db, q, first).map((c) => c.label);
@@ -56,4 +56,16 @@ test('saved cities are found on the map, including older ones written differentl
   assert.ok(miles > 5 && miles < 15, `LA to Pasadena is ~10 miles, got ${miles}`);
   const sf = milesBetween(la, at('San Francisco, CA'));
   assert.ok(sf > 330 && sf < 370, `LA to SF is ~350 miles, got ${sf}`);
+});
+
+test('people in the same city get their own spot, the same every time, wider in a big city', () => {
+  const la: [number, number] = [34.05, -118.24];
+  const a = scatter(la, 10, 1);
+  assert.deepEqual(scatter(la, 10, 1), a);
+  assert.notDeepEqual(scatter(la, 10, 2), a);
+  const spots = Array.from({ length: 200 }, (_, i) => scatter(la, 10, i));
+  const far = Math.max(...spots.map((s) => milesBetween(la, s)));
+  assert.ok(far <= 18 / 1.609 + 0.5 && far > 5, `spread ${far} mi`);
+  const town = Math.max(...Array.from({ length: 200 }, (_, i) => milesBetween(la, scatter(la, 20000, i))));
+  assert.ok(town < 2, `town spread ${town} mi`);
 });

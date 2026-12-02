@@ -139,3 +139,30 @@ export function milesBetween(a: [number, number], b: [number, number]): number {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLng / 2) ** 2;
   return 3958.8 * 2 * Math.asin(Math.sqrt(h));
 }
+
+/**
+ * How far (km) people in a city are spread on the map. The list is biggest-first, so a city's
+ * position stands in for its size: a metro like Los Angeles gets ~18 km, a small town ~2 km.
+ */
+export function spreadKm(rank: number): number {
+  return rank < 60 ? 18 : rank < 400 ? 12 : rank < 2500 ? 7 : rank < 10000 ? 4 : 2;
+}
+
+/**
+ * A person's own spot in their city, so people in the same place don't stack on one pin.
+ * Random-looking but always the same for the same person (it comes from their id), spread
+ * evenly over a circle the size of the city.
+ */
+export function scatter(at: [number, number], rank: number, seed: number): [number, number] {
+  const rand = (n: number) => {
+    let x = (n ^ 0x9e3779b9) >>> 0;
+    x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0;
+    x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0;
+    return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+  };
+  const r = spreadKm(rank) * Math.sqrt(rand(seed * 2 + 1));
+  const t = 2 * Math.PI * rand(seed * 2 + 2);
+  const lat = at[0] + (r / 111) * Math.cos(t);
+  const lng = at[1] + (r / (111 * Math.max(0.2, Math.cos((at[0] * Math.PI) / 180)))) * Math.sin(t);
+  return [lat, lng];
+}

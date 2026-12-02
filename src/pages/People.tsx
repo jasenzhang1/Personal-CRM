@@ -833,6 +833,9 @@ export function People() {
         <button type="button" className={`btn ${selecting ? 'primary' : 'secondary'}`} onClick={() => { setSelecting((v) => !v); setSelected(new Set()); }}>
           {selecting ? 'Done selecting' : '☑ Select'}
         </button>
+        <Link className="btn secondary mobile-only" to="/map">
+          🗺 Map
+        </Link>
         <Link className="btn primary" to="/person/new">
           + Add person
         </Link>
