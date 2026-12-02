@@ -727,17 +727,9 @@ kbd { font: inherit; font-size: 0.85em; padding: 1px 5px; border: 1px solid var(
 .pm-person > input { width: 20px; height: 20px; flex: none; accent-color: var(--primary); }
 .pm-text { display: flex; flex-direction: column; min-width: 0; }
 .pm-name { font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pm-sub { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pm-city { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); margin-top: 2px; min-width: 0; }
-.pm-city .pt-city-line { min-width: 0; }
-.pm-city .city-btn { color: var(--text); padding: 2px 4px; }
-.pm-city .tag-pop { -webkit-user-select: text; user-select: text; font-size: 14px; color: var(--text); }
-/* An open location search sits above the rows under it (each row is its own layer). */
-.pm-row:has(.tag-pop) .pm-slide { z-index: 5; }
-.pm-row:has(.tag-pop) { overflow: visible; }
+.pm-city { flex: none; width: 3.2em; text-align: right; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pm-num { flex: none; min-width: 26px; margin-right: -4px; text-align: center; font-size: 15px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pm-score { flex: none; margin-left: auto; font-size: 14px; }
-.pm-icons { flex: none; display: flex; align-items: center; gap: 2px; }
 .contact-btn { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; text-decoration: none !important; -webkit-tap-highlight-color: transparent; }
 .contact-btn:active { background: color-mix(in srgb, currentColor 16%, transparent); }
 .mobile-only { display: none; }

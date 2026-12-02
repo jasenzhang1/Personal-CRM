@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatBirthday, formatDate } from '@/lib/dates';
 import { Link, useLocation } from 'react-router';
-import { Avatar, ContactButton, Chips, Empty, LabelMenu, Modal, PageHead, Pager, PhoneNumber, PhotoIndicator, EditableScore, ScoreBadge, SOURCE_ORDER, SourceIcon, TagChip } from '@/components/ui';
+import { Avatar, Empty, LabelMenu, Modal, PageHead, Pager, PhoneNumber, PhotoIndicator, EditableScore, ScoreBadge, SOURCE_ORDER, SourceIcon, TagChip } from '@/components/ui';
 import { allTags, getPerson, listPeople, updatePerson, type PersonListRow, type PersonStatus } from '@/db/people';
 import { CIRCLES, circleInfo, SOURCE_LABELS, type Circle } from '@/lib/constants';
 import { describeScoreInfo } from '@/lib/ranking';
 import { inferCircle } from '@/lib/relationship';
+import { cityCode } from '@/lib/cityCode';
 import { guessCity } from '@/lib/location';
 import { CitySearch } from '@/components/CitySearch';
 import { loadScores, setScoreByHand } from '@/db/ranking';
@@ -19,11 +20,10 @@ import { useQuery, useStore } from '@/lib/store';
 import { EditControls } from '@/components/EditControls';
 import { restoreFromTrash } from '@/db/trash';
 
-type Filter = 'all' | 'reviewed' | 'todo' | 'archived';
+/** People lists everyone you haven't archived; the Archived tab lists the rest. */
+type Filter = 'all' | 'archived';
 const FILTER_STATUS: Record<Filter, PersonStatus[]> = {
   all: ['new', 'backlog', 'reviewed'],
-  reviewed: ['reviewed'],
-  todo: ['new', 'backlog'],
   archived: ['archived'],
 };
 type SortKey = 'name' | ColumnKey;
@@ -48,19 +48,6 @@ type Column = {
 type CircleFilter = 'any' | Circle | 'unset' | 'org';
 
 const PAGE = 50;
-/** Contact icons the phone layout shows until you pick your own. */
-const DEFAULT_MOBILE_ICONS = ['phone', 'instagram', 'linkedin', 'facebook'];
-
-/** The links a phone row offers, in the order you chose: a phone number always means "call". */
-function contactLinks(r: PersonListRow, icons: string[]): [string, string][] {
-  const out: [string, string][] = [];
-  for (const s of icons) {
-    const href = s === 'phone' ? (r.phone ? `tel:${r.phone.replace(/[^\d+]/g, '')}` : null) : r.links[s];
-    if (href) out.push([s, href]);
-  }
-  return out;
-}
-
 /** cityShown is what you set, else a guess (cityWhy says from what). */
 type Row = PersonListRow & { circleShown: Circle | null; guessed: boolean; cityShown: string | null; cityWhy: string | null; score: number; guess: boolean; why: string; activity: number };
 
@@ -236,7 +223,7 @@ function TagAdder({ person, allTags, onAdd }: { person: PersonListRow; allTags: 
 }
 
 /** What the list looked like, so Back from a profile lands on the same page, filters and scroll. */
-type View = { search: string; filter: Filter; tag: string; circle: CircleFilter; sortKey: SortKey; sortDir: SortDir; platform: string; city: string; page: number; scrollY: number };
+type View = { search: string; tag: string; circle: CircleFilter; sortKey: SortKey; sortDir: SortDir; platform: string; city: string; page: number; scrollY: number };
 
 /** Saved per history entry (location.key): Back restores it, clicking the People tab starts fresh. */
 function readView(key: string): Partial<View> {
@@ -254,12 +241,12 @@ function writeView(key: string, v: Partial<View>) {
   }
 }
 
-export function People() {
+export function People({ archived = false }: { archived?: boolean }) {
   const { db, bump, editing } = useStore();
   const { key: viewKey } = useLocation();
   const [saved] = useState(() => readView(viewKey));
   const [search, setSearch] = useState(saved.search ?? '');
-  const [filter, setFilter] = useState<Filter>(saved.filter ?? 'all');
+  const filter: Filter = archived ? 'archived' : 'all';
   const [tag, setTag] = useState(saved.tag ?? '');
   const [circle, setCircle] = useState<CircleFilter>(saved.circle ?? 'any');
   const [sortKey, setSortKey] = useState<SortKey>(saved.sortKey ?? 'score');
@@ -275,7 +262,7 @@ export function People() {
     }
   };
   const [page, setPage] = useState(saved.page ?? 0);
-  useEffect(() => writeView(viewKey, { search, filter, tag, circle, sortKey, sortDir, platform, city, page }), [viewKey, search, filter, tag, circle, sortKey, sortDir, platform, city, page]);
+  useEffect(() => writeView(viewKey, { search, tag, circle, sortKey, sortDir, platform, city, page }), [viewKey, search, tag, circle, sortKey, sortDir, platform, city, page]);
   // Layout effect so the listener is gone before the next page scrolls to the top.
   useLayoutEffect(() => {
     let frame = 0;
@@ -363,22 +350,6 @@ export function People() {
     }
     return cols;
   }, []);
-  // Which contact icons the phone layout shows, in SOURCE_ORDER. Saved with your data.
-  const savedIcons = useQuery(async () => {
-    const v = await getSetting(db, 'people_mobile_icons');
-    try {
-      return v ? (JSON.parse(v) as string[]) : null;
-    } catch {
-      return null;
-    }
-  }, []);
-  const [mobileIcons, setMobileIcons] = useState<string[] | null>(null);
-  const iconKeys = mobileIcons ?? savedIcons ?? DEFAULT_MOBILE_ICONS;
-  const toggleIcon = async (s: string) => {
-    const next = iconKeys.includes(s) ? iconKeys.filter((k) => k !== s) : SOURCE_ORDER.filter((k) => k === s || iconKeys.includes(k));
-    setMobileIcons(next);
-    await setSetting(db, 'people_mobile_icons', JSON.stringify(next));
-  };
   const [showFilters, setShowFilters] = useState(false);
   const [visibleCols, setVisibleCols] = useState<ColumnKey[] | null>(null);
   const colKeys = visibleCols ?? savedCols ?? DEFAULT_COLUMNS;
@@ -500,7 +471,7 @@ export function People() {
   // the row's 14px right padding. Any narrower and rows overflow their background, so the table scrolls sideways instead.
   const colMin = (c: { width: string; min: number }) => Number(/^(?:minmax\()?(\d+)px/.exec(c.width)?.[1] ?? c.min);
   const tableMinWidth = 44 + 12 + 190 + shownCols.reduce((n, c) => n + colMin(c) + 12, 0) + 56 + 14;
-  const filtersOn = filter !== 'all' || !!tag || !!city || circle !== 'any' || !!platform;
+  const filtersOn = !!tag || !!city || circle !== 'any' || !!platform;
   const needNames = useQuery(async () => (await nameReviewList(db)).length, []) ?? 0;
   const dupes = useQuery(async () => (await listDuplicates(db)).filter((p) => p.strong).length, []) ?? 0;
 
@@ -637,7 +608,6 @@ export function People() {
       swipeRow = row;
       lastY = t.clientY;
       // The contact buttons on the right are for calling/texting, not dragging (swiping is fine).
-      if ((e.target as HTMLElement).closest('.pm-icons')) return;
       timer = window.setTimeout(() => {
         from = row;
         navigator.vibrate?.(30);
@@ -774,7 +744,7 @@ export function People() {
 
   const bulkArchive = async (archive: boolean) => {
     const n = selected.size;
-    if (archive && n > 20 && !confirm(`Archive ${n.toLocaleString()} people? They'll move to the Archived filter, and you can bring them back any time.`)) return;
+    if (archive && n > 20 && !confirm(`Archive ${n.toLocaleString()} people? They'll move to the Archived tab, and you can bring them back any time.`)) return;
     await setArchived(db, [...selected], archive);
     setSelected(new Set());
     bump();
@@ -798,12 +768,12 @@ export function People() {
   return (
     <div className="page page-wide people-page">
       <PageHead
-        title="People"
+        title={archived ? 'Archived' : 'People'}
         sub={
           rows ? (
             <>
               {rows.length.toLocaleString()} {rows.length === 1 ? 'person' : 'people'}
-              {photoInfo && (
+              {photoInfo && !archived && (
                 <span className="desktop-only">
                   <br />
                   <PhotoIndicator withPhoto={photoInfo.withPhoto} total={photoInfo.total} updatedAt={photoInfo.updatedAt} fetchLink={false} />
@@ -814,9 +784,11 @@ export function People() {
         }
       >
         {/* Phones skip these: picture fetching is a desktop job, and Rank has its own tab at the bottom. */}
-        <Link className="btn secondary desktop-only" to="/photos?fetch=1" title="Get profile pictures from Gravatar and Google, then copy the rest from Instagram/LinkedIn">
-          📸 Fetch pictures
-        </Link>
+        {!archived && (
+          <Link className="btn secondary desktop-only" to="/photos?fetch=1" title="Get profile pictures from Gravatar and Google, then copy the rest from Instagram/LinkedIn">
+            📸 Fetch pictures
+          </Link>
+        )}
         {dupes > 0 && (
           <Link className="btn secondary" to="/duplicates" title="The same person imported twice">
             🔗 {dupes.toLocaleString()} possible {dupes === 1 ? 'duplicate' : 'duplicates'}
@@ -827,21 +799,25 @@ export function People() {
             ✨ Clean up {needNames.toLocaleString()} {needNames === 1 ? 'name' : 'names'}
           </Link>
         )}
-        <Link className="btn secondary desktop-only" to="/rank">
-          🏆 Rank friends
-        </Link>
+        {!archived && (
+          <Link className="btn secondary desktop-only" to="/rank">
+            🏆 Rank friends
+          </Link>
+        )}
         <button type="button" className={`btn ${selecting ? 'primary' : 'secondary'}`} onClick={() => { setSelecting((v) => !v); setSelected(new Set()); }}>
           {selecting ? 'Done selecting' : '☑ Select'}
         </button>
         <Link className="btn secondary mobile-only" to="/map">
           🗺 Map
         </Link>
-        <Link className="btn primary" to="/person/new">
-          + Add person
-        </Link>
+        {!archived && (
+          <Link className="btn primary" to="/person/new">
+            + Add person
+          </Link>
+        )}
       </PageHead>
       <EditControls />
-      {unlinked && unlinked.length > 0 && (
+      {!archived && unlinked && unlinked.length > 0 && (
         <section className="card pad row-gap chat-only">
           <span className="grow small">
             <strong>{unlinked.length.toLocaleString()} people have no contact or profile link</strong>: no phone contact, Instagram, LinkedIn,
@@ -873,31 +849,8 @@ export function People() {
           <button type="button" className={`btn ${filtersOn ? 'primary' : 'secondary'} small`} aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>
             ☰ Filters &amp; sort{filtersOn ? ' (on)' : ''}
           </button>
-          <details className="col-menu">
-            <summary className="btn secondary small">⚙︎ Icons</summary>
-            <div className="col-menu-pop card" role="group" aria-label="Contact icons to show">
-              <span className="small muted">Show these icons</span>
-              {SOURCE_ORDER.map((s) => (
-                <label key={s} className="check">
-                  <input type="checkbox" checked={iconKeys.includes(s)} onChange={() => toggleIcon(s)} />
-                  {s === 'phone' ? 'Phone (tap to call)' : (SOURCE_LABELS[s] ?? s)}
-                </label>
-              ))}
-            </div>
-          </details>
         </div>
         <div className={`filter-row${showFilters ? ' open' : ''}`}>
-          <Chips
-            label="Filter"
-            options={[
-              { key: 'all', label: 'All' },
-              { key: 'reviewed', label: 'Filled in' },
-              { key: 'todo', label: 'To fill in' },
-              { key: 'archived', label: 'Archived' },
-            ]}
-            value={filter}
-            onChange={resetPaging(setFilter)}
-          />
           <div className="row-gap selects">
             <select className="input" value={circle} onChange={(e) => resetPaging(setCircle)(e.target.value as CircleFilter)} aria-label="Personal or professional">
               <option value="any">Personal & professional</option>
@@ -1043,7 +996,7 @@ export function People() {
               return (
                 <div
                   key={r.id}
-                  className={`pt-row${r.status === 'archived' ? ' dim' : ''}${dragId === r.id ? ' dragging' : ''}${dropId === r.id ? ' drop-target' : ''}`}
+                  className={`pt-row${r.status === 'archived' && !archived ? ' dim' : ''}${dragId === r.id ? ' dragging' : ''}${dropId === r.id ? ' drop-target' : ''}`}
                   role="row"
                   draggable={!selecting}
                   title={selecting ? undefined : 'Drag onto another person to merge them'}
@@ -1109,7 +1062,7 @@ export function People() {
                       type="button"
                       tabIndex={editing ? undefined : -1}
                       className="btn ghost small icon-btn archive-btn"
-                      title={r.status === 'archived' ? `Unarchive ${r.name}: show them in People and Rank again` : `Archive ${r.name}: hide them from People and Rank (find them under Archived)`}
+                      title={r.status === 'archived' ? `Unarchive ${r.name}: show them in People and Rank again` : `Archive ${r.name}: hide them from People and Rank (find them in the Archived tab)`}
                       aria-label={r.status === 'archived' ? `Unarchive ${r.name}` : `Archive ${r.name}`}
                       onClick={() => void swipeAction.current(r, 'left')}
                     >
@@ -1129,8 +1082,7 @@ export function People() {
       {rows && rows.length > 0 && (
         <ul className="card people-mobile" aria-label="People" ref={mobileList}>
           {rows.slice(pg * PAGE, (pg + 1) * PAGE).map((r, j) => {
-            const c = circleInfo(r.circleShown);
-            const sub = [c?.label, ...r.tags].filter(Boolean).join(' · ');
+            const code = cityCode(r.cityShown);
             const who = (
               <>
                 <span className="pm-num">{pg * PAGE + j + 1}</span>
@@ -1140,18 +1092,16 @@ export function People() {
                     {r.name}
                     {r.nickname && <span className="nickname"> ({r.nickname})</span>}
                   </span>
-                  {sub && <span className="pm-sub">{sub}</span>}
-                  {!selecting && (
-                    // Change their location right here, like the Location column on a computer.
-                    // Taps in it don't open the person.
-                    <span className="pm-city" onClick={(e) => e.preventDefault()}>
-                      <span aria-hidden>📍</span>
-                      {columns.city.render(r)}
-                    </span>
-                  )}
                 </span>
                 <span className="pm-score">
                   <ScoreBadge score={r.score} guess={r.guess} title={r.why} />
+                </span>
+                <span
+                  className={`pm-city${r.city ? '' : ' guessed-text'}`}
+                  title={r.cityShown ? `${r.cityShown}${r.city ? '' : ' (guessed)'}` : 'No location yet'}
+                  aria-label={r.cityShown ? `Lives in ${r.cityShown}${r.city ? '' : ' (guessed)'}` : 'No location yet'}
+                >
+                  {code ?? '—'}
                 </span>
               </>
             );
@@ -1159,7 +1109,7 @@ export function People() {
               <li
                 key={r.id}
                 data-person-id={r.id}
-                className={`pm-row${r.status === 'archived' ? ' dim' : ''}${dragId === r.id ? ' dragging' : ''}${dropId === r.id ? ' drop-target' : ''}`}
+                className={`pm-row${r.status === 'archived' && !archived ? ' dim' : ''}${dragId === r.id ? ' dragging' : ''}${dropId === r.id ? ' drop-target' : ''}`}
               >
                 <span className="pm-swipe-bg pm-swipe-del" aria-hidden>
                   🗑 Delete
@@ -1188,11 +1138,6 @@ export function People() {
                       {who}
                     </Link>
                   )}
-                  <span className="pm-icons">
-                    {contactLinks(r, iconKeys).map(([s, href]) => (
-                      <ContactButton key={s} source={s} href={href} name={r.name} />
-                    ))}
-                  </span>
                 </div>
               </li>
             );
@@ -1218,7 +1163,7 @@ export function People() {
         </div>
       )}
       {rows && <Pager page={pg} pageSize={PAGE} count={rows.length} onChange={setPage} />}
-      {rows && rows.length === 0 && <Empty>{search || tag || city || circle !== 'any' ? 'No matches.' : 'No one here yet.'}</Empty>}
+      {rows && rows.length === 0 && <Empty>{search || tag || city || circle !== 'any' ? 'No matches.' : archived ? 'Nobody is archived.' : 'No one here yet.'}</Empty>}
 
       <Modal open={bulkCityOpen} title={`City for ${selected.size.toLocaleString()} ${selected.size === 1 ? 'person' : 'people'}`} onClose={() => setBulkCityOpen(false)}>
         {bulkCityOpen && <CitySearch used={cities.map((c) => c.city)} current={city && city !== '__none' ? city : null} onPick={bulkCity} onCancel={() => setBulkCityOpen(false)} />}

@@ -34,6 +34,7 @@ function Layout() {
     { to: '/reminders', label: 'Reminders', icon: '⏰' },
     { to: '/followers', label: 'Followers', icon: '📸' },
     ...(proMode ? [{ to: '/pipeline', label: 'Pipeline', icon: '📊' }] : []),
+    { to: '/archived', label: 'Archived', icon: '🗄' },
     { to: '/trash', label: 'Recycle bin', short: 'Bin', icon: '🗑' },
     { to: '/sync', label: 'Import & settings', short: 'Import', icon: '🔄' },
   ];
@@ -120,7 +121,8 @@ const router = createHashRouter([
     element: <Layout />,
     children: [
       { path: '/', element: <Inbox /> },
-      { path: '/people', element: <People /> },
+      { path: '/people', element: <People key="people" /> },
+      { path: '/archived', element: <People key="archived" archived /> },
       { path: '/rank', element: <Rank /> },
       { path: '/names', element: <Names /> },
       { path: '/duplicates', element: <Duplicates /> },

@@ -99,7 +99,7 @@ Archive people who aren't really people (clubs, shops, brands) or who don't matt
 - **Not a person** on Clean up names
 - the Followers page
 
-Find them again under the **Archived** filter, where you can **Unarchive**.
+Find them again in the **🗄 Archived** tab, where you can **Unarchive**.
 
 ## Birthdays and cities
 
@@ -140,7 +140,8 @@ Tick *Also re-check people who already have a photo* to refresh pictures that ma
 - **Numbered rows**, numbered in the current order.
 - **⚙︎ Columns** shows or hides Type, Tags, Closeness, Connected on, Phone, Email, Company, City, How you met, Birthday, Last talked and Added. The choice is remembered. On wide tables the number and name stay pinned while you scroll sideways.
 - **Sort by any column**: click its header, and click again to reverse. Or use the Sort menu and ↑/↓ on a phone. Empty values always sort last, and birthdays sort by calendar date.
-- **Filter** by status, type, tag, city and platform, or search across names, tags, handles, companies, cities and notes.
+- **Filter** by type, tag, city and platform, or search across names, tags, handles, companies, cities and notes. Archived people are in their own **🗄 Archived** tab.
+- **On a phone** each row shows just the number, picture, name, closeness score and a short city code on the right (ATL, LAX, NYC, SFO; other cities get three letters, like PAS for Pasadena; faded when guessed). Type and tags are still there as filters.
 - **Drag one person onto another** to merge them (on a computer). A window shows both side by side to confirm, and you pick the name to keep.
 - **+ in the Tags column** adds a tag to someone. Pick one you've used before, or type a new one to create it.
 
