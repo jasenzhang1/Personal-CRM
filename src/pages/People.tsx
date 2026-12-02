@@ -92,6 +92,26 @@ function SortHeader({ label, title, k, sortKey, sortDir, onSort }: { label: stri
   );
 }
 
+/** One line that fades out at its right edge, only when what's inside doesn't fit (tags in a narrow column). */
+function ClipFade({ className, children }: { className: string; children: ReactNode }) {
+  const el = useRef<HTMLSpanElement>(null);
+  const [clipped, setClipped] = useState(false);
+  useLayoutEffect(() => {
+    const e = el.current;
+    if (!e) return;
+    const check = () => setClipped(e.scrollWidth > e.clientWidth + 1);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(e);
+    return () => ro.disconnect();
+  });
+  return (
+    <span ref={el} className={`${className}${clipped ? ' clipped' : ''}`}>
+      {children}
+    </span>
+  );
+}
+
 /** A "+" in a table cell that opens a small search box under it (tags, location). */
 function usePlusPopup() {
   const [open, setOpen] = useState(false);
@@ -295,6 +315,22 @@ export function People() {
     }
     return [...counts.values()].sort((a, b) => b.n - a.n || a.city.localeCompare(b.city));
   }, [people]);
+  // The Location column is as wide as its longest city (plus the + next to it), so a city is never
+  // cut off with "…". Every row is its own grid, so the width is measured here rather than by the browser.
+  const cityColWidth = useMemo(() => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) return 200;
+    const family = getComputedStyle(document.body).fontFamily;
+    let widest = 0;
+    for (const p of people?.list ?? []) {
+      const c = p.city || guessCity(p)?.city;
+      if (!c) continue;
+      ctx.font = `${p.city ? '' : 'italic '}13px ${family}`;
+      // A saved city is a button (8px padding); a guess has the 26px + beside it.
+      widest = Math.max(widest, ctx.measureText(c).width + (p.city ? 8 : 30));
+    }
+    return Math.min(360, Math.max(110, Math.ceil(widest) + 6));
+  }, [people]);
   const photoInfo = useQuery(() => photoStatus(db), []);
   const unlinked = useQuery(() => unlinkedPeople(db), []);
   // One column per source you've imported from, in a fixed order, so icons line up row to row.
@@ -372,16 +408,21 @@ export function People() {
     },
     tags: {
       label: 'Tags',
-      width: 'minmax(140px, 2fr)',
-      min: 140,
+      // Tags give up space first: one line, extra tags fade out at the edge (hover the row to see them all).
+      width: 'minmax(110px, 1fr)',
+      min: 110,
       sortValue: (r) => (r.tags.length ? r.tags.join(', ').toLowerCase() : null),
       render: (r) => (
-        <span className="pt-tags">
-          {r.tags.map((t) => (
-            <button key={t} type="button" className="tag-btn" onClick={() => resetPaging(setTag)(t)} title={`Show everyone tagged ${t}`}>
-              <TagChip tag={t} />
-            </button>
-          ))}
+        <span className="pt-tags-line" title={r.tags.length > 1 ? r.tags.join(', ') : undefined}>
+          {r.tags.length > 0 && (
+            <ClipFade className="pt-tag-chips">
+              {r.tags.map((t) => (
+                <button key={t} type="button" className="tag-btn" onClick={() => resetPaging(setTag)(t)} title={`Show everyone tagged ${t}`}>
+                  <TagChip tag={t} />
+                </button>
+              ))}
+            </ClipFade>
+          )}
           <TagAdder
             person={r}
             allTags={(tags ?? []).map((t) => t.tag)}
@@ -427,9 +468,9 @@ export function People() {
     phone: { label: 'Phone', mobileLabel: '📞', width: '150px', min: 130, sortValue: (r) => r.phone, render: (r) => (r.phone ? <PhoneNumber phone={r.phone} name={r.name} /> : null) },
     email: { label: 'Email', mobileLabel: '✉️', width: 'minmax(160px, 1.5fr)', min: 160, sortValue: (r) => r.email?.toLowerCase() ?? null, render: (r) => (r.email ? <a href={`mailto:${r.email}`}>{r.email}</a> : null) },
     company: { label: 'Company', mobileLabel: '🏢', width: 'minmax(120px, 1.2fr)', min: 120, sortValue: (r) => r.company?.toLowerCase() ?? null, render: (r) => r.company || null },
-    city: { label: 'Location', mobileLabel: '📍', width: '150px', min: 130, sortValue: (r) => r.cityShown?.toLowerCase() ?? null,
+    city: { label: 'Location', mobileLabel: '📍', width: `${cityColWidth}px`, min: cityColWidth, sortValue: (r) => r.cityShown?.toLowerCase() ?? null,
       render: (r) => (
-        <span className="pt-tags">
+        <span className="pt-city-line">
           {r.cityWhy && <span className="guessed-text" title={`Guessed from their ${r.cityWhy}. Press + to keep it or pick another.`}>{r.cityShown}</span>}
           <CityPicker
             person={r}
@@ -451,7 +492,10 @@ export function People() {
   const shownCols = COLUMN_ORDER.filter((k) => colKeys.includes(k)).map((k) => ({ key: k, ...columns[k] }));
   // Last column: Archive always, Delete too while editing.
   const gridCols = ['44px', 'minmax(200px, 2.2fr)', ...shownCols.map((c) => c.width), editing ? '84px' : '44px'].join(' ');
-  const tableMinWidth = 44 + 200 + shownCols.reduce((n, c) => n + c.min + 12, 0) + (editing ? 96 : 56);
+  // The narrowest the grid can be: each column's fixed width (or its minmax minimum), the 12px gaps and
+  // the row's 14px right padding. Any narrower and rows overflow their background, so the table scrolls sideways instead.
+  const colMin = (c: { width: string; min: number }) => Number(/^(?:minmax\()?(\d+)px/.exec(c.width)?.[1] ?? c.min);
+  const tableMinWidth = 44 + 12 + 200 + shownCols.reduce((n, c) => n + colMin(c) + 12, 0) + (editing ? 84 : 44) + 14;
   const filtersOn = filter !== 'all' || !!tag || !!city || circle !== 'any' || !!platform;
   const needNames = useQuery(async () => (await nameReviewList(db)).length, []) ?? 0;
   const dupes = useQuery(async () => (await listDuplicates(db)).filter((p) => p.strong).length, []) ?? 0;

@@ -816,9 +816,13 @@ kbd { font: inherit; font-size: 0.85em; padding: 1px 5px; border: 1px solid var(
 .pt-actions .archive-btn:hover, .pt-actions .archive-btn:focus-visible { color: var(--primary); background: var(--primary-soft); }
 .pt-row:not(:hover) .pt-actions .icon-btn:not(:focus-visible) { opacity: 0.5; }
 .pt-actions .icon-btn { font-size: 16px; opacity: 0.85; }
-/* Pinned to the right edge like the name on the left, so Archive is reachable even when the table scrolls sideways. */
-@media (min-width: 860px) {
-  .pt-row > .pt-actions, .pt-head > :last-child { position: sticky; right: 0; z-index: 2; align-self: stretch; display: flex; align-items: center; justify-content: flex-end; background: var(--surface); }
-  .pt-head > :last-child { background: var(--surface-2); }
-  .people-table .pt-row:not(.pt-head):hover > .pt-actions { background: var(--surface-2); }
-}
+
+/* Tags take one line in the computer table and give up space first; Location never truncates. */
+.pt-tags-line { display: flex; align-items: center; gap: 4px; min-width: 0; flex-wrap: nowrap; }
+.pt-tag-chips { display: flex; gap: 4px; min-width: 0; overflow: hidden; flex: 0 1 auto; }
+.pt-tag-chips > * { flex: none; }
+.pt-tag-chips.clipped { mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+.pt-tags-line > .tag-adder { flex: none; }
+.pt-city-line { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.pt-cell.pt-city { overflow: visible !important; text-overflow: clip !important; }
+.pt-city-line .city-btn { max-width: none; overflow: visible; }
