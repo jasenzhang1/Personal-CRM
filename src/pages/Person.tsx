@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { Avatar, Chips, Closeness, ContactButton, EditableScore, Modal, SourceIcon, TagInput, instagramUrl } from '@/components/ui';
+import { Avatar, Chips, Closeness, ContactButton, EditableScore, Modal, SOURCE_ORDER, SourceGlyph, SourceIcon, TagInput, instagramUrl, profileLinkProps } from '@/components/ui';
 import { mergePeople, splitAccounts } from '@/db/merge';
 import { sourceLinks } from '@/lib/sourceLinks';
 import { MergeForm } from './Duplicates';
@@ -15,7 +15,9 @@ import {
   getSources,
   getStageEvents,
   allCities,
-  addInstagramAccount,
+  addSocialAccount,
+  ADDABLE_NETWORKS,
+  type AddableNetwork,
   removeInstagramAccount,
   setMainInstagram,
   setArchived,
@@ -351,41 +353,54 @@ export function PersonPage() {
               ))}
             </nav>
           )}
-          <div className="badges person-badges">
-            {Object.entries(sourceLinks(sources, form.phone)).map(([s, href]) => <SourceIcon key={s} source={s} href={href} size={22} />)}
-            {sources.filter((s) => s.handle && s.source !== 'instagram').map((s) =>
-              s.handle!.startsWith('http') ? (
-                <a key={`h${s.id}`} href={s.handle!} target="_blank" rel="noreferrer" className="small">{s.handle!.replace(/^https?:\/\/(www\.)?/, '')}</a>
-              ) : (
-                <span key={`h${s.id}`} className="small muted">{s.handle}</span>
-              ),
-            )}
-          </div>
           {id !== null && (
-            <div className="ig-links">
+            <div className="social-row" aria-label="Their accounts">
               {igAccounts.map((a, i) => (
-                <span key={a.handle} className="ig-account">
-                  <a className="ig-link" href={instagramUrl(a.handle)} target="_blank" rel="noreferrer">
-                    <span aria-hidden>📸</span> @{a.handle} <span aria-hidden>↗</span>
+                <span key={a.handle} className="social-pill ig">
+                  <a className="social-pill-link" {...profileLinkProps('instagram', instagramUrl(a.handle))} title={`Open @${a.handle} on Instagram`}>
+                    <SourceGlyph source="instagram" size={18} />
+                    <span className="social-handle">@{a.handle}</span>
                   </a>
                   {igAccounts.length > 1 &&
                     (i === 0 ? (
-                      <span className="small muted" title="Opened first and used for their photo">★ Main</span>
+                      <span className="social-star on" title="Main account: opened first and used for their photo" aria-label="Main account">★</span>
                     ) : (
-                      <button type="button" className="link-btn small" onClick={() => makeMainIg(a.ids[0])}>Make main</button>
+                      <button type="button" className="social-star" onClick={() => makeMainIg(a.ids[0])} title="Make this their main Instagram" aria-label={`Make @${a.handle} their main Instagram`}>☆</button>
                     ))}
-                  <button type="button" className="icon-x" onClick={() => removeIg(a)} aria-label={`Remove @${a.handle}`} title={`Remove @${a.handle}`}>×</button>
+                  <button type="button" className="social-x" onClick={() => removeIg(a)} aria-label={`Remove @${a.handle}`} title={`Remove @${a.handle}`}>×</button>
                 </span>
               ))}
-              <AddInstagram
+              {otherLinks.map(([s, href]) => (
+                <span key={s} className={`social-pill icon-only${s === 'phone' ? ' desktop-only' : ''}`}>
+                  <SourceIcon source={s} href={href} size={20} />
+                </span>
+              ))}
+              <AddAccount
                 personId={id}
-                compact={igAccounts.length > 0}
-                hint={fromIgChatsOnly ? 'They came from your Instagram chats, which don’t include usernames.' : undefined}
-                onAdded={async () => setSources(await getSources(db, id))}
+                have={new Set(otherLinks.filter(([, href]) => href).map(([s]) => s))}
+                hasInstagram={igAccounts.length > 0}
+                onAdded={reload}
               />
             </div>
           )}
+          {fromIgChatsOnly && <p className="small muted social-hint">They came from your Instagram chats, which don’t include usernames. Tap + to add their Instagram.</p>}
         </div>
+        {id !== null && standing && (
+          <div className="score-hero">
+            <span className="score-hero-label">Closeness</span>
+            <EditableScore
+              score={standing.s.score}
+              guess={!standing.s.placed}
+              onSave={async (n) => {
+                await setScoreByHand(db, id, n, standing.s.activity);
+                bump();
+              }}
+            />
+            <Link to={`/rank?person=${id}`} className="score-hero-rank" title={standing.s.placed ? 'Re-rank them' : 'Rank them'}>
+              <ScoreRankText s={standing.s} of={standing.withScore} />
+            </Link>
+          </div>
+        )}
       </header>
       {inQueue && <p className="notice">New connection! Jot down how you met while it's fresh.</p>}
       {!form.photo && (igHandle || linkedinUrl) && (
@@ -445,17 +460,8 @@ export function PersonPage() {
 
         <div className="stack">
           {id !== null && standing && (
-            <Card title="Closeness score">
+            <Card title="Closeness & activity">
               <div className="row-gap">
-                <EditableScore
-                  score={standing.s.score}
-                  guess={!standing.s.placed}
-                  onSave={async (n) => {
-                    await setScoreByHand(db, id, n, standing.s.activity);
-                    bump();
-                  }}
-                />
-                <ScoreRankText s={standing.s} of={standing.withScore} />
                 <Link className="btn secondary small" to={`/rank?person=${id}`}>
                   {standing.s.placed ? 'Re-rank' : '🏆 Rank them'}
                 </Link>
@@ -876,52 +882,109 @@ function MergeDialog({ open, person, onClose, onMerge }: { open: boolean; person
   );
 }
 
-/** "+ Add Instagram": paste a profile link or type a username to make their profile one tap away. */
-function AddInstagram({ personId, compact, hint, onAdded }: { personId: number; compact: boolean; hint?: string; onAdded: () => void }) {
-  const { db, bump } = useStore();
-  const [open, setOpen] = useState(false);
+const ADD_HINTS: Record<AddableNetwork, [string, string]> = {
+  instagram: ['Instagram', 'jane.doe or instagram.com/jane.doe'],
+  linkedin: ['LinkedIn', 'linkedin.com/in/jane-doe'],
+  facebook: ['Facebook', 'facebook.com/jane.doe'],
+  discord: ['Discord', 'Discord username or user ID'],
+};
+
+/**
+ * The "+" at the end of the social row: pick a network they're not linked on yet (Instagram can
+ * always take another), then paste their profile link or type their username.
+ */
+function AddAccount({ personId, have, hasInstagram, onAdded }: { personId: number; have: Set<string>; hasInstagram: boolean; onAdded: () => void }) {
+  const { db } = useStore();
+  const [menu, setMenu] = useState(false);
+  const [network, setNetwork] = useState<AddableNetwork | null>(null);
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const save = async () => {
-    const r = await addInstagramAccount(db, personId, value);
-    if (!r.ok) return setError(r.error);
-    setOpen(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const away = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setMenu(false);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [menu]);
+  const choices = ADDABLE_NETWORKS.filter((n) => n === 'instagram' || !have.has(n));
+  const close = () => {
+    setNetwork(null);
     setValue('');
     setError(null);
-    onAdded();
-    bump();
   };
-  if (!open)
-    return (
-      <span className="ig-add">
-        <button type="button" className="link-btn small" onClick={() => setOpen(true)}>
-          {compact ? '+ another Instagram' : '+ Add their Instagram'}
+  const save = async () => {
+    if (!network) return;
+    const r = await addSocialAccount(db, personId, network, value);
+    if (!r.ok) return setError(r.error);
+    close();
+    onAdded();
+  };
+  return (
+    <>
+      <span className="social-add" ref={ref}>
+        <button
+          type="button"
+          className="social-pill social-plus"
+          onClick={() => setMenu((m) => !m)}
+          aria-haspopup="menu"
+          aria-expanded={menu}
+          aria-label="Add another account"
+          title="Add another account"
+        >
+          +
         </button>
-        {hint && <span className="small muted"> {hint}</span>}
+        {menu && (
+          <span className="social-menu card" role="menu">
+            {choices.map((n) => (
+              <button
+                key={n}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenu(false);
+                  setNetwork(n);
+                  setError(null);
+                }}
+              >
+                <SourceGlyph source={n} size={18} />
+                {n === 'instagram' && hasInstagram ? 'Another Instagram' : ADD_HINTS[n][0]}
+              </button>
+            ))}
+          </span>
+        )}
       </span>
-    );
+      {network && <AddAccountForm network={network} value={value} setValue={setValue} error={error} onSave={save} onCancel={close} />}
+    </>
+  );
+}
+
+function AddAccountForm({ network, value, setValue, error, onSave, onCancel }: { network: AddableNetwork; value: string; setValue: (v: string) => void; error: string | null; onSave: () => void; onCancel: () => void }) {
+  const [name, placeholder] = ADD_HINTS[network];
   // Not a <form>: this sits inside the page's edit form.
   return (
-    <span className="ig-add-form">
+    <span className="ig-add-form social-add-form">
+      <SourceGlyph source={network} size={20} />
       <input
         className="input"
         autoFocus
-        placeholder="jane.doe or instagram.com/jane.doe"
-        aria-label="Their Instagram username or profile link"
+        placeholder={placeholder}
+        aria-label={`Their ${name} username or profile link`}
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
-            save();
+            onSave();
           }
-          if (e.key === 'Escape') setOpen(false);
+          if (e.key === 'Escape') onCancel();
         }}
       />
-      <button type="button" className="btn secondary small" onClick={save} disabled={!value.trim()}>
+      <button type="button" className="btn secondary small" onClick={onSave} disabled={!value.trim()}>
         Add
       </button>
-      <button type="button" className="btn ghost small" onClick={() => { setOpen(false); setError(null); }}>
+      <button type="button" className="btn ghost small" onClick={onCancel}>
         Cancel
       </button>
       {error && <span className="small err-text" role="alert">{error}</span>}

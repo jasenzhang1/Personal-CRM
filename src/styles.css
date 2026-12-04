@@ -226,7 +226,59 @@ select.input { width: auto; flex: 1; min-width: 90px; }
   backdrop-filter: blur(8px); border-bottom: 1px solid var(--border);
 }
 @media (min-width: 860px) { .person-bar { margin: -28px -32px 0; padding: 12px 32px; } }
-.person-head { display: flex; align-items: center; gap: 16px; }
+.person-head { display: flex; align-items: center; gap: 16px; position: relative; }
+
+/* Closeness score at the top right of a profile: a big number you tap to change, rank under it. */
+.score-hero { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; align-self: flex-start; }
+.score-hero-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.score-hero .score-edit { margin: 0; padding: 0; border: 0; border-radius: 16px; }
+.score-hero .score {
+  display: grid; place-items: center; min-width: 88px; padding: 10px 14px; border-radius: 16px;
+  border: 1.5px solid color-mix(in srgb, var(--bar, var(--border)) 55%, var(--border));
+  background: color-mix(in srgb, var(--bar, var(--muted)) 9%, var(--surface));
+}
+.score-hero .score-edit:hover .score, .score-hero .score-edit:focus-visible .score { border-color: var(--bar, var(--primary)); }
+.score-hero .score-num { font-size: 36px; line-height: 1; min-width: 0; text-align: center; letter-spacing: -0.02em; }
+.score-hero .score-bar, .score-hero .score-rank { display: none; }
+.score-hero .score-input { width: 88px; font-size: 26px; text-align: center; padding: 8px 6px; }
+.score-hero .score-locked { flex-direction: column; }
+.score-hero-rank { color: var(--muted); text-decoration: none; }
+.score-hero-rank:hover { color: var(--primary); text-decoration: underline; }
+
+/* Their accounts under their name: one pill each, Instagram with its @handle, then "+". */
+.social-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.social-pill {
+  display: inline-flex; align-items: center; gap: 2px; min-height: 36px; padding: 0 6px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); max-width: 100%;
+}
+.social-pill.icon-only { padding: 0; width: 36px; justify-content: center; }
+.social-pill.icon-only .source-icon { display: inline-flex; padding: 0; }
+.social-pill.ig { border-color: color-mix(in srgb, #c13584 45%, var(--border)); background: color-mix(in srgb, #c13584 5%, var(--surface)); padding-left: 10px; }
+.social-pill-link { display: inline-flex; align-items: center; gap: 6px; color: var(--text); text-decoration: none; font-weight: 600; font-size: 14px; min-height: 34px; min-width: 0; }
+.social-pill-link:hover .social-handle { text-decoration: underline; }
+.social-handle { overflow-wrap: anywhere; }
+.social-star, .social-x {
+  border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1;
+  min-width: 28px; min-height: 28px; border-radius: 999px; display: inline-grid; place-items: center; padding: 0;
+}
+.social-star.on { color: #d3a62e; cursor: default; }
+.social-star:not(.on):hover { color: #d3a62e; }
+.social-x:hover { color: var(--danger, #d83a52); background: color-mix(in srgb, var(--danger, #d83a52) 10%, transparent); }
+a.social-pill:hover, .social-pill.icon-only:hover { border-color: var(--primary); }
+.social-add { position: relative; display: inline-flex; }
+.social-plus { width: 36px; justify-content: center; font-size: 20px; line-height: 1; color: var(--muted); cursor: pointer; border-style: dashed; padding: 0; }
+.social-plus:hover, .social-plus[aria-expanded='true'] { color: var(--primary); border-color: var(--primary); border-style: solid; }
+.social-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; display: flex; flex-direction: column; min-width: 190px;
+  padding: 6px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+}
+.social-menu button {
+  display: flex; align-items: center; gap: 10px; border: 0; background: none; text-align: left; font: inherit; color: var(--text);
+  padding: 9px 10px; border-radius: 8px; cursor: pointer;
+}
+.social-menu button:hover, .social-menu button:focus-visible { background: color-mix(in srgb, var(--primary) 9%, transparent); outline: none; }
+.social-add-form { margin-top: 2px; }
+.social-hint { margin: 6px 0 0; }
 .name-input { width: 100%; font-size: 26px; font-weight: 750; border: 0; background: transparent; padding: 2px 0; border-bottom: 2px solid transparent; }
 .name-input:focus { outline: none; border-bottom-color: var(--primary); }
 .nickname-input { width: 100%; font-size: 15px; color: var(--muted, inherit); border: 0; background: transparent; padding: 2px 0; border-bottom: 1px solid transparent; }
@@ -526,123 +578,9 @@ code.copy { cursor: copy; }
   .dup-and { justify-self: center; }
 }
 
-/* ---------- Instagram links ---------- */
+/* ---------- source badges ---------- */
 a.source-badge.link { text-decoration: none; cursor: pointer; }
 a.source-badge.link:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
-.ig-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; }
-.ig-link {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 12px; border-radius: 999px;
-  border: 1px solid #e1306c; color: #c13584; font-weight: 600; font-size: 14px; text-decoration: none;
-  background: color-mix(in srgb, #e1306c 6%, var(--surface)); max-width: 100%; overflow-wrap: anywhere;
-}
-.ig-link:hover { background: color-mix(in srgb, #e1306c 14%, var(--surface)); }
-.ig-account { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
-.ig-account .icon-x {
-  border: none; background: none; color: var(--muted, #888); font-size: 18px; line-height: 1; cursor: pointer;
-  min-width: 28px; min-height: 28px; border-radius: 999px;
-}
-.ig-account .icon-x:hover { color: var(--danger, #d83a52); background: color-mix(in srgb, var(--danger, #d83a52) 10%, transparent); }
-.ig-add-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
-.ig-add-form .input { flex: 1 1 220px; min-width: 0; }
-.err-text { color: var(--danger, #d83a52); flex-basis: 100%; }
-
-/* ---------- select & archive ---------- */
-.bulk-bar { position: sticky; top: calc(var(--edit-bar) + 8px); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; }
-.bulk-bar .grow { flex: 1; }
-.pt-person.selectable { cursor: pointer; }
-.pt-person.selectable input { width: 18px; height: 18px; flex: none; accent-color: var(--primary); }
-.org-hint { color: #d98a00; }
-
-/* ---------- followers ---------- */
-.follow-list .person-right { flex-wrap: wrap; justify-content: flex-end; }
-.follow-list .person-right .btn { white-space: nowrap; }
-@media (max-width: 520px) { .follow-list .person-row { flex-wrap: wrap; } .follow-list .person-right { width: 100%; justify-content: flex-start; padding-left: 46px; } }
-.follow-list .person-sub { white-space: normal; overflow: visible; text-overflow: clip; }
-
-.merge-all { align-items: center; }
-.merge-all .grow { flex: 1 1 260px; }
-
-/* ---------- source icons ---------- */
-.source-icon { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 7px; flex: none; }
-.source-icon.on { cursor: pointer; }
-.source-icon.on:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
-.source-icon.off { color: var(--muted); opacity: 0.45; filter: grayscale(1); }
-.source-icon-text { font-size: 10px; font-weight: 700; text-transform: uppercase; }
-.pt-sources.badges, .badges:has(> .source-icon) { gap: 2px; align-items: center; }
-
-kbd { font: inherit; font-size: 0.85em; padding: 1px 5px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; background: var(--surface); }
-
-/* ---------- birthdays ---------- */
-.birthday-today { background: color-mix(in srgb, #fdab3d 14%, var(--surface)); }
-.birthdays-page .person-right .input { width: auto; padding: 6px 8px; }
-@media (max-width: 520px) { .birthdays-page .person-row { flex-wrap: wrap; } .birthdays-page .person-right { width: 100%; padding-left: 42px; } }
-
-/* ---------- import help ---------- */
-.steps-title { font-size: 13px; font-weight: 700; margin-top: 4px; }
-.help { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
-.help summary { cursor: pointer; font-weight: 600; color: var(--primary); }
-.help[open] summary { margin-bottom: 8px; }
-.help-item + .help-item { margin-top: 8px; }
-
-/* Source icons in a fixed grid: colored = link, gray = there but no link, faint = not connected there */
-.source-grid { gap: 2px; align-items: center; justify-content: start; }
-.source-icon.off.missing { opacity: 0.2; }
-
-/* ---------- duplicate cards: compare photos ---------- */
-.dup-person { align-items: flex-start; gap: 12px; outline: none; }
-.dup-person:focus-visible, .dup-person.dragging { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 20%, transparent); }
-.dup-person .person-name { font-weight: 650; color: inherit; text-decoration: none; }
-.dup-person .person-name:hover { text-decoration: underline; }
-.dup-photo { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: none; }
-.dup-photo-hint { font-size: 10px; color: var(--muted); }
-.dup-details { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12.5px; color: var(--muted); display: flex; flex-direction: column; gap: 1px; overflow-wrap: anywhere; }
-.dup-profiles { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-
-/* ---------- photo round ---------- */
-.round-card { display: flex; flex-direction: column; gap: 12px; }
-.round-person { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
-.round-name { font-size: 22px; font-weight: 750; color: inherit; text-decoration: none; }
-.paste-box { border: 2px dashed var(--border); border-radius: 12px; padding: 22px; text-align: center; color: var(--muted); font-size: 14px; cursor: text; outline: none; }
-.paste-box:focus { border-color: var(--primary); color: var(--primary); }
-
-/* ---------- photo indicator & fetch ---------- */
-.photo-indicator { font-size: 13px; color: var(--muted); }
-.photo-indicator.stale { color: #b26b00; }
-.photo-date { display: block; text-align: center; font-size: 11px; }
-.fetch-card { display: flex; flex-direction: column; gap: 10px; }
-.fetch-progress { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
-.fetch-progress > span { display: block; height: 100%; background: var(--primary); transition: width 0.2s; }
-
-/* ---------- row numbers, sortable headers, tag adder ---------- */
-.pt-num { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 22px; text-align: right; }
-@media (max-width: 859px) { .pt-row > .pt-num { order: 0; } .pt-row > .pt-person { flex: 1 1 calc(100% - 40px); } }
-@media (min-width: 860px) { .pt-num { padding-left: 10px; } .pt-head > .pt-num { padding-left: 10px; } .pt-head > :nth-child(2) { padding-left: 14px; } .pt-head > :first-child { padding-left: 10px; } }
-.sort-head { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
-.sort-head:hover, .sort-head.active { color: var(--text); }
-.sort-arrow { font-size: 9px; opacity: 0.6; }
-.sort-head.active .sort-arrow { opacity: 1; color: var(--primary); }
-.sort-picker { display: inline-flex; gap: 4px; flex: 1 1 170px; }
-.sort-picker select { flex: 1; }
-.tag-adder { position: relative; display: inline-flex; }
-.tag-plus { width: 22px; height: 22px; border-radius: 6px; border: 1px dashed var(--border-strong); background: transparent; color: var(--muted); cursor: pointer; line-height: 1; font-size: 15px; }
-.tag-plus:hover { color: var(--primary); border-color: var(--primary); }
-.pt-row:not(:hover) .tag-plus { opacity: 0.55; }
-.tag-pop { position: fixed; z-index: 30; width: 230px; padding: 8px; display: flex; flex-direction: column; gap: 4px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); }
-.tag-pop .input { padding: 6px 8px; font-size: 14px; }
-.tag-option { display: flex; align-items: center; text-align: left; background: none; border: 0; border-radius: 6px; padding: 4px 6px; cursor: pointer; font: inherit; font-size: 13px; color: var(--text); }
-.tag-option:hover { background: var(--surface-2); }
-.tag-option.create { color: var(--primary); font-weight: 600; }
-.pt-cell.pt-tags { overflow: visible !important; }
-@media (max-width: 859px) { .pt-cell.pt-tags.is-empty { display: inline-flex; } }
-/* Keep # and the person's name pinned on the left while wide tables scroll sideways. */
-@media (min-width: 860px) {
-  .pt-row > .pt-num, .pt-row > .pt-person, .pt-head > :nth-child(-n + 2) { position: sticky; z-index: 2; background: var(--surface); }
-  .pt-row > .pt-num, .pt-head > :first-child { left: 0; align-self: stretch; display: flex; align-items: center; justify-content: flex-end; }
-  .pt-row > .pt-person, .pt-head > :nth-child(2) { left: 56px; align-self: stretch; }
-  .pt-head > :nth-child(-n + 2) { background: var(--surface-2); }
-  .people-table .pt-row:not(.pt-head):hover > .pt-num, .people-table .pt-row:not(.pt-head):hover > .pt-person { background: var(--surface-2); }
-  .pt-row.dim > .pt-num, .pt-row.dim > .pt-person { background: var(--surface); }
-}
 @media (min-width: 860px) { .pt-head > :nth-child(2) { display: flex; align-items: center; } }
 
 /* ---------- grab picture bookmark ---------- */
@@ -763,9 +701,14 @@ kbd { font: inherit; font-size: 0.85em; padding: 1px 5px; border: 1px solid var(
   .person-page .person-head .photo-edit .avatar { width: 96px !important; height: 96px !important; font-size: 36px !important; }
   .person-page .name-input, .person-page .nickname-input { text-align: center; }
   .person-page .name-input { font-size: 24px; }
-  .person-page .person-badges { display: none; }
   .quick-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 8px; margin: 8px 0 2px; }
-  .person-page .ig-links { justify-content: center; }
+  .person-page .social-row { justify-content: center; }
+  .person-page .social-menu { left: auto; right: 0; }
+  /* Score sits in the header's top right corner, next to their photo. */
+  .person-page .score-hero { position: absolute; top: 8px; right: 0; }
+  .person-page .score-hero .score { min-width: 68px; padding: 8px 10px; }
+  .person-page .score-hero .score-num { font-size: 28px; }
+  .person-page .score-hero .score-input { width: 68px; font-size: 22px; }
   .person-page .card.pad { padding: 14px; }
   .person-page .photo-hint { text-align: center; }
   .bday-row { display: grid; grid-template-columns: 1.4fr 1fr 1fr; }
