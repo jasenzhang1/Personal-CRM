@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { fbLinksBookmarklet } from '@/lib/fbFriendLinks';
+import { fbBirthdaysBookmarklet } from '@/lib/fbBirthdays';
 import { Link, useSearchParams } from 'react-router';
 import { cloud, useCloud } from '@/lib/cloud';
 import { applyNameSuggestions, AUTO_NAMES_KEY, nameReviewList } from '@/db/names';
@@ -121,6 +122,82 @@ function FacebookLinksCard() {
   );
 }
 
+/**
+ * Facebook's export has no birthdays. This card explains the bookmark that, clicked on your
+ * birthdays page, saves each friend's birthday to facebook_birthdays.json for importing here.
+ */
+function FacebookBirthdaysCard() {
+  const { db } = useStore();
+  const link = useRef<HTMLAnchorElement>(null);
+  // React won't render javascript: links, so set it directly.
+  useEffect(() => {
+    link.current?.setAttribute('href', fbBirthdaysBookmarklet());
+  }, []);
+  const counts = useQuery(() =>
+    db.getFirstAsync<{ friends: number; dated: number }>(
+      `SELECT COUNT(DISTINCT s.person_id) AS friends,
+              COUNT(DISTINCT CASE WHEN p.birthday IS NOT NULL AND p.birthday != '' THEN s.person_id END) AS dated
+       FROM sources s JOIN people p ON p.id = s.person_id
+       WHERE s.source = 'facebook' AND s.external_id NOT LIKE 'fb-contacts:%'`,
+    ),
+  );
+  return (
+    <section className="card pad source-card">
+      <header className="source-head">
+        <SourceBadge source="facebook" />
+        <h3 className="card-title grow">Facebook birthdays</h3>
+      </header>
+      <span className="muted small">
+        {counts && counts.friends ? `${counts.dated} of ${counts.friends} Facebook friends have a birthday` : 'Not imported yet'}
+      </span>
+      <p className="small">
+        Facebook’s export has no birthdays, but your birthdays page on Facebook lists them. This saves them from there. Birthdays
+        you’ve already typed in are never changed. Do it on a computer, in Chrome, Edge or Firefox, with Facebook in English.
+      </p>
+      <h4 className="steps-title">Once: add the bookmark</h4>
+      <ol className="steps">
+        <li>
+          Show your bookmarks bar: press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> (<kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> on a Mac).
+        </li>
+        <li>
+          Drag this button onto the bar:{' '}
+          <a ref={link} className="btn secondary small" onClick={(e) => e.preventDefault()} draggable title="Drag me to your bookmarks bar">
+            🎂 Save Facebook birthdays
+          </a>
+          {' '}(clicking it here does nothing).
+        </li>
+      </ol>
+      <h4 className="steps-title">Each time: save and import the birthdays</h4>
+      <a className="btn secondary block" href="https://www.facebook.com/events/birthdays/" target="_blank" rel="noreferrer">
+        Open your Facebook birthdays page ↗
+      </a>
+      <ol className="steps">
+        <li>Sign in to Facebook if it asks. You should see today’s, recent and upcoming birthdays.</li>
+        <li>Click 🎂 Save Facebook birthdays on your bookmarks bar.</li>
+        <li>A box in the bottom-right corner counts birthdays while the page scrolls by itself through the months. Then it checks friends shown only as a photo, one by one. Leave the tab open until it finishes (a few minutes).</li>
+        <li>It downloads facebook_birthdays.json to your Downloads folder.</li>
+        <li>Come back here and drop that file in the box above. Do the regular Facebook export first, so birthdays go onto the people you already have.</li>
+      </ol>
+      <details className="help">
+        <summary>Not working?</summary>
+        <div className="help-item">
+          <strong className="small">It found friends but few or no birthdays</strong>
+          <ul className="steps">
+            <li>Facebook may have changed its birthdays page, and the bookmark needs updating to match. The downloaded file shows what it saw next to each name, which is what’s needed to fix it.</li>
+          </ul>
+        </div>
+        <div className="help-item">
+          <strong className="small">Some friends are missing</strong>
+          <ul className="steps">
+            <li>Facebook only lists friends who share their birthday with you.</li>
+            <li>A friend whose name on Facebook changed since your export, or who shares a name with another friend, may come in as a new person. Check Duplicates afterwards.</li>
+          </ul>
+        </div>
+      </details>
+    </section>
+  );
+}
+
 const FILE_SOURCES: FileSource[] = [
   {
     key: 'phone',
@@ -213,7 +290,7 @@ const FILE_SOURCES: FileSource[] = [
       'Tick Friends (and Messages, for chat and call counts). Optional: Personal information, for the phone contacts you once uploaded.',
       'Date range: All time. Format: JSON if you can (HTML works too). Create files.',
       'When it’s ready, download the .zip and drop it here.',
-      'This export has names only, no profile links. To get their links, also do “Facebook profile links” (the next card).',
+      'This export has names only, no profile links or birthdays. To get those, also do “Facebook profile links” and “Facebook birthdays” (the next cards).',
     ],
   },
   {
@@ -236,7 +313,8 @@ type Log = { ok: boolean; text: string; link?: { to: string; label: string } };
 
 const describe = (r: IngestResult) =>
   `${SOURCE_LABELS[r.source]}: ${r.total} found · ${r.added} new${r.added ? (r.baseline ? ' → Older connections' : ' → Inbox') : ''} · ${r.linked} matched to people you already had` +
-  (r.relabeled ? ` · ${r.relabeled} changed their username (updated)` : '');
+  (r.relabeled ? ` · ${r.relabeled} changed their username (updated)` : '') +
+  (r.birthdays ? ` · ${r.birthdays} ${r.birthdays === 1 ? 'birthday' : 'birthdays'} filled in` : '');
 
 /** Log line pointing to Duplicates when an import found accounts that may have been renamed. */
 const renameLog = (r: IngestResult): Log[] =>
@@ -538,7 +616,7 @@ export function Sync() {
               Wait: {s.wait}. Then drop {s.drop} in the box above.
             </p>
           </section>,
-          ...(s.key === 'facebook' ? [<FacebookLinksCard key="facebook-links" />] : []),
+          ...(s.key === 'facebook' ? [<FacebookLinksCard key="facebook-links" />, <FacebookBirthdaysCard key="facebook-birthdays" />] : []),
         ])}
       </div>
 

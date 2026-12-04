@@ -14,6 +14,8 @@ export interface IngestResult {
   relabeled: number;
   /** Possible renames (an account vanished and one with the same connection date appeared), listed on Duplicates. */
   maybeRenamed: number;
+  /** People whose birthday this import filled in. */
+  birthdays: number;
 }
 
 const digits = (s: string) => s.replace(/\D/g, '');
@@ -36,7 +38,7 @@ const nameKey = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 export async function ingest(db: SQLiteDatabase, source: SourceKind, candidates: Candidate[]): Promise<IngestResult> {
   const baselineKey = `baseline_${source}`;
   const baseline = (await getSetting(db, baselineKey)) === null;
-  const result: IngestResult = { source, total: candidates.length, added: 0, linked: 0, baseline, relabeled: 0, maybeRenamed: 0 };
+  const result: IngestResult = { source, total: candidates.length, added: 0, linked: 0, baseline, relabeled: 0, maybeRenamed: 0, birthdays: 0 };
 
   // Accounts you took off someone by hand stay off.
   const removed = new Set(
@@ -112,7 +114,10 @@ export async function ingest(db: SQLiteDatabase, source: SourceKind, candidates:
         const fill: Record<string, string> = {};
         if (!person.email && email) fill.email = email;
         if (!person.phone && phone) fill.phone = phone;
-        if (!person.birthday && c.birthday) fill.birthday = c.birthday;
+        if (!person.birthday && c.birthday) {
+          fill.birthday = c.birthday;
+          result.birthdays++;
+        }
         if (!person.photo && c.photo) fill.photo = c.photo;
         if (!person.company && c.company) fill.company = c.company;
         if (!person.title && c.title) fill.title = c.title;
@@ -145,6 +150,7 @@ export async function ingest(db: SQLiteDatabase, source: SourceKind, candidates:
         c.connectedOn ?? null, baseline || c.quiet ? 'backlog' : 'new', t, t,
       );
       const id = r.lastInsertRowId;
+      if (c.birthday) result.birthdays++;
       await db.runAsync(
         'INSERT OR IGNORE INTO sources (person_id, source, external_id, handle, first_seen, connected_on) VALUES (?, ?, ?, ?, ?, ?)',
         id, source, c.externalId, c.handle ?? null, t, c.connectedOn ?? null,

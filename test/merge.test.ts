@@ -282,6 +282,58 @@ test('Facebook friend-links file: real profile links replace the name search, ma
   assert.deepEqual(both.map((c) => [c.handle, c.connectedOn]), [['https://www.facebook.com/amy.t', '2020-09-13']]);
 });
 
+test('Facebook birthdays page wording becomes a birthday', async () => {
+  const { parseFbBirthdayText: p } = await import('../src/sync/parsers.ts');
+  const saved = new Date(2026, 11, 4); // Friday, Dec 4 2026
+  assert.equal(p('June Lee December 15', 'June Lee', 'December', saved), '12-15');
+  assert.equal(p('Jane Doe (Dec 15)', 'Jane Doe', '', saved), '12-15');
+  assert.equal(p('15 March', 'Amy', '', saved), '03-15');
+  assert.equal(p('Amy 3/15', 'Amy', '', saved), '03-15');
+  assert.equal(p('Today · turns 30', 'Amy', "Today's birthdays", saved), '1996-12-04');
+  assert.equal(p('Tomorrow', 'Amy', 'Upcoming birthdays', saved), '12-05');
+  assert.equal(p('Yesterday', 'Amy', 'Recent birthdays', saved), '12-03');
+  assert.equal(p('Monday', 'Amy', 'Upcoming birthdays', saved), '12-07');
+  assert.equal(p('Monday', 'Amy', 'Recent birthdays', saved), '11-30');
+  assert.equal(p('January 2, turns 21', 'Amy', 'Upcoming birthdays', saved), '2006-01-02');
+  assert.equal(p('Amy Chen', 'Amy Chen', '', saved), undefined);
+  assert.equal(p('February 30', 'Amy', '', saved), undefined);
+});
+
+test('Facebook birthdays file fills in birthdays by name, never over one you typed', async () => {
+  const { parseFacebook, parseExportFile, FB_BIRTHDAYS_MARK } = await import('../src/sync/parsers.ts');
+  const db = fakeDb();
+  await migrate(db);
+  await ingest(db, 'facebook', parseFacebook({ friends_v2: [{ name: 'Jane Doe', timestamp: 1600000000 }, { name: 'Bob Ng', timestamp: 1600000000 }] }));
+  await db.runAsync("UPDATE people SET birthday = '01-01' WHERE name = 'Bob Ng'");
+  const file = JSON.stringify({
+    kind: FB_BIRTHDAYS_MARK,
+    saved_at: '2026-12-04T18:00:00.000Z',
+    friends: [
+      { name: 'Jane Doe', url: 'https://www.facebook.com/jane.doe.77', date: 'December 15', section: 'December' },
+      { name: 'Bob Ng', url: 'https://www.facebook.com/bob', date: 'March 3', section: 'March' },
+      { name: 'No Date', url: 'https://www.facebook.com/nodate', date: null, section: '' },
+    ],
+  });
+  const r = parseExportFile('facebook_birthdays.json', file);
+  assert.equal(r.kind, 'facebook');
+  assert.equal(r.candidates.length, 2);
+  const res = await ingest(db, 'facebook', r.candidates);
+  assert.equal(res.added, 0);
+  assert.equal(res.birthdays, 1);
+  assert.equal((await db.getFirstAsync("SELECT birthday FROM people WHERE name = 'Jane Doe'")).birthday, '12-15');
+  assert.equal((await db.getFirstAsync("SELECT birthday FROM people WHERE name = 'Bob Ng'")).birthday, '01-01');
+  assert.throws(() => parseExportFile('facebook_birthdays.json', JSON.stringify({ kind: FB_BIRTHDAYS_MARK, friends: [{ name: 'X', date: null }] })), /no birthdays/);
+});
+
+test('the Facebook bookmarks are valid JavaScript', async () => {
+  const { fbBirthdaysBookmarklet } = await import('../src/lib/fbBirthdays.ts');
+  const { fbLinksBookmarklet } = await import('../src/lib/fbFriendLinks.ts');
+  for (const b of [fbBirthdaysBookmarklet(), fbLinksBookmarklet()]) {
+    assert.ok(b.startsWith('javascript:'));
+    assert.doesNotThrow(() => new Function(decodeURIComponent(b.slice('javascript:'.length))));
+  }
+});
+
 test('splitting off a wrongly merged Instagram makes it its own person again', async () => {
   const db = fakeDb();
   await migrate(db);

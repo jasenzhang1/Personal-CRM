@@ -463,6 +463,7 @@ export function parseMany(entries: { name: string; text: string }[]): ParsedBatc
           // The same friend in two files (Facebook export + friend-links file): keep what each adds.
           had.handle ??= c.handle;
           had.connectedOn ??= c.connectedOn;
+          had.birthday ??= c.birthday;
           continue;
         }
         ids.set(c.externalId, c);
@@ -512,6 +513,11 @@ export function parseExportFile(fileName: string, text: string): ParseResult {
     if (links) {
       if (!links.length) throw new Error(`${fileName}: no friends in it. Run the bookmark again on your full friends list.`);
       return { kind: 'facebook', candidates: links };
+    }
+    const birthdays = parseFacebookBirthdays(json);
+    if (birthdays) {
+      if (!birthdays.length) throw new Error(`${fileName}: no birthdays could be read from it. Facebook may have changed its birthdays page.`);
+      return { kind: 'facebook', candidates: birthdays };
     }
     if (looksLikeDiscord(json)) return { kind: 'discord', candidates: parseDiscord(json) };
     const book = parseAddressBook(json);
@@ -590,6 +596,80 @@ export function parseFacebookFriendLinks(json: unknown): Candidate[] | null {
     if (!name || !url || seen.has(name.toLowerCase())) continue;
     seen.add(name.toLowerCase());
     out.push({ source: 'facebook', externalId: name.toLowerCase(), name, handle: url });
+  }
+  return out;
+}
+
+/** Marks facebook_birthdays.json (from the bookmark in lib/fbBirthdays) so the importer recognizes it. */
+export const FB_BIRTHDAYS_MARK = 'personal-crm/facebook-birthdays';
+
+const MONTH_RE = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+/**
+ * The text Facebook shows by a friend on its birthdays page → 'MM-DD', or 'YYYY-MM-DD' when it
+ * also says their age ("turns 25"). Handles "December 15", "15 December", "12/15", "Today",
+ * "Tomorrow", "Yesterday" and weekdays ("Friday"), which count from `savedAt`: forward, or back
+ * when the section is "Recent birthdays". `name` is taken out first so "June Lee" isn't a date.
+ */
+export function parseFbBirthdayText(text: string, name: string, section: string, savedAt: Date): string | undefined {
+  let t = (name ? text.split(name).join(' ') : text).replace(/\s+/g, ' ');
+  const past = /recent|past|belated/i.test(section);
+  let month: number | undefined;
+  let day: number | undefined;
+  let year: number | undefined;
+  let r: RegExpExecArray | null;
+  if ((r = new RegExp(`\\b${MONTH_RE}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4}))?`, 'i').exec(t))) {
+    [month, day, year] = [MONTHS[r[1].toLowerCase()], Number(r[2]), r[3] ? Number(r[3]) : undefined];
+  } else if ((r = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH_RE}(?:,?\\s+(\\d{4}))?`, 'i').exec(t))) {
+    [month, day, year] = [MONTHS[r[2].toLowerCase()], Number(r[1]), r[3] ? Number(r[3]) : undefined];
+  } else if ((r = /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\b/.exec(t))) {
+    [month, day, year] = [Number(r[1]), Number(r[2]), r[3] ? Number(r[3]) : undefined];
+  } else if ((r = /\b(today|tomorrow|yesterday|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i.exec(t))) {
+    const w = r[1].toLowerCase();
+    let offset: number;
+    if (w === 'today') offset = 0;
+    else if (w === 'tomorrow') offset = 1;
+    else if (w === 'yesterday') offset = -1;
+    else {
+      const diff = (WEEKDAYS.indexOf(w) - savedAt.getDay() + 7) % 7;
+      offset = past ? (diff === 0 ? -7 : diff - 7) : diff === 0 ? 7 : diff;
+    }
+    const d = new Date(savedAt.getFullYear(), savedAt.getMonth(), savedAt.getDate() + offset);
+    [month, day] = [d.getMonth() + 1, d.getDate()];
+  }
+  if (!month || !day || month > 12 || day < 1 || new Date(2000, month - 1, day).getMonth() !== month - 1) return undefined;
+  const md = `${pad(month)}-${pad(day)}`;
+  t = t.replace(r![0], ' ');
+  const age = /\bturn(?:s|ed|ing)\s+(\d{1,3})\b|\b(\d{1,3})\s+years?\s+old\b/i.exec(t);
+  if (!year && age) {
+    // The year of the birthday Facebook is talking about: this coming one, or the one just past.
+    const thisYear = savedAt.getFullYear();
+    const today = `${pad(savedAt.getMonth() + 1)}-${pad(savedAt.getDate())}`;
+    const occurred = past ? (md <= today ? thisYear : thisYear - 1) : md >= today ? thisYear : thisYear + 1;
+    year = occurred - Number(age[1] ?? age[2]);
+  }
+  return year && year >= 1900 && year <= savedAt.getFullYear() ? `${year}-${md}` : md;
+}
+
+/**
+ * facebook_birthdays.json from the "Save Facebook birthdays" bookmark (see lib/fbBirthdays).
+ * Keyed by name like the official export, so each friend matches and gains their birthday (only
+ * where you haven't set one) and profile link. Returns null when the file is something else.
+ */
+export function parseFacebookBirthdays(json: unknown): Candidate[] | null {
+  const j = json as { kind?: unknown; saved_at?: unknown; friends?: unknown } | null;
+  if (!j || typeof j !== 'object' || j.kind !== FB_BIRTHDAYS_MARK || !Array.isArray(j.friends)) return null;
+  const saved = typeof j.saved_at === 'string' && !Number.isNaN(Date.parse(j.saved_at)) ? new Date(j.saved_at) : new Date();
+  const seen = new Set<string>();
+  const out: Candidate[] = [];
+  for (const f of j.friends as { name?: unknown; url?: unknown; date?: unknown; section?: unknown }[]) {
+    const name = typeof f?.name === 'string' ? f.name.trim() : '';
+    const birthday = typeof f?.date === 'string' ? parseFbBirthdayText(f.date, name, typeof f.section === 'string' ? f.section : '', saved) : undefined;
+    if (!name || !birthday || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    const url = typeof f.url === 'string' ? parseFacebookUrl(f.url) : null;
+    out.push({ source: 'facebook', externalId: name.toLowerCase(), name, birthday, ...(url ? { handle: url } : {}) });
   }
   return out;
 }
