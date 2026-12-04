@@ -71,7 +71,7 @@ export function Birthdays() {
           <h2 className="section-title">Next 30 days</h2>
           <ul className="list card">
             {soon.map(({ p, days }) => (
-              <BirthdayRow key={p.id} p={p} sub={days === 0 ? '🎂 Today!' : `🎂 ${relativeDays(days)} · ${formatBirthday(p.birthday)}`} highlight={days === 0} />
+              <BirthdayRow key={p.id} p={p} sub={days === 0 ? 'Today!' : `${relativeDays(days)} · ${formatBirthday(p.birthday)}`} highlight={days === 0} />
             ))}
           </ul>
         </section>
