@@ -285,6 +285,62 @@ export async function addInstagramAccount(
   return { ok: true, username };
 }
 
+/** Networks you can link to someone by hand from their profile's "+". */
+export const ADDABLE_NETWORKS = ['instagram', 'linkedin', 'facebook', 'discord'] as const;
+export type AddableNetwork = (typeof ADDABLE_NETWORKS)[number];
+
+/**
+ * A pasted profile link or typed username → the source row to store, in the same shape imports
+ * use (so a later import of that account matches it). Null if it doesn't look like one.
+ */
+export function parseSocialAccount(network: Exclude<AddableNetwork, 'instagram'>, input: string): { externalId: string; handle: string } | null {
+  const s = input.trim();
+  if (network === 'linkedin') {
+    const slug = /linkedin\.com\/in\/([^/?#\s]+)/i.exec(s)?.[1] ?? (/^[A-Za-z0-9][A-Za-z0-9_%-]{1,99}$/.test(s) ? s : null);
+    if (!slug) return null;
+    const url = `https://www.linkedin.com/in/${slug}`;
+    return { externalId: url, handle: url };
+  }
+  if (network === 'facebook') {
+    const id = /facebook\.com\/profile\.php\?(?:.*&)?id=(\d+)/i.exec(s)?.[1];
+    const user = /(?:facebook|fb)\.com\/([A-Za-z0-9.]{3,50})\/?(?:[?#].*)?$/i.exec(s)?.[1] ?? (/^[A-Za-z0-9.]{3,50}$/.test(s) ? s : null);
+    const url = id ? `https://www.facebook.com/profile.php?id=${id}` : user && user !== 'profile.php' ? `https://www.facebook.com/${user}` : null;
+    return url ? { externalId: url.toLowerCase(), handle: url } : null;
+  }
+  // Discord: the numeric user ID makes a link; a username is kept so you can see it.
+  const id = /discord(?:app)?\.com\/users\/(\d{5,})/i.exec(s)?.[1] ?? (/^\d{5,}$/.test(s) ? s : null);
+  if (id) return { externalId: id, handle: '' };
+  const u = s.replace(/^@/, '');
+  return /^[A-Za-z0-9_.]{2,32}$/.test(u) ? { externalId: `username:${u.toLowerCase()}`, handle: '@' + u } : null;
+}
+
+const NETWORK_NAMES: Record<AddableNetwork, string> = { instagram: 'Instagram', linkedin: 'LinkedIn', facebook: 'Facebook', discord: 'Discord' };
+
+/** Link a LinkedIn, Facebook, Discord (or Instagram) account to someone by hand. */
+export async function addSocialAccount(
+  db: SQLiteDatabase,
+  personId: number,
+  network: AddableNetwork,
+  input: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (network === 'instagram') return addInstagramAccount(db, personId, input);
+  const acct = parseSocialAccount(network, input);
+  if (!acct) return { ok: false, error: `That doesn’t look like a ${NETWORK_NAMES[network]} profile. Paste the link to their profile.` };
+  const existing = await db.getFirstAsync<{ person_id: number; name: string }>(
+    'SELECT s.person_id, p.name FROM sources s JOIN people p ON p.id = s.person_id WHERE s.source = ? AND s.external_id = ?',
+    network, acct.externalId,
+  );
+  if (existing && existing.person_id !== personId)
+    return { ok: false, error: `That ${NETWORK_NAMES[network]} is already on ${existing.name}. If that's the same person, use “Merge with someone…” below.` };
+  if (!existing)
+    await db.runAsync(
+      'INSERT INTO sources (person_id, source, external_id, handle, first_seen) VALUES (?, ?, ?, ?, ?)',
+      personId, network, acct.externalId, acct.handle || null, new Date().toISOString(),
+    );
+  await db.runAsync('DELETE FROM removed_sources WHERE source = ? AND external_id = ?', network, acct.externalId);
+  return { ok: true };
+}
+
 /** Make one of someone's Instagram accounts their main one (opened first, used for their photo). */
 export async function setMainInstagram(db: SQLiteDatabase, personId: number, sourceId: number) {
   await db.runAsync("UPDATE sources SET is_main = CASE WHEN id = ? THEN 1 ELSE 0 END WHERE person_id = ? AND source = 'instagram'", sourceId, personId);

@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { Avatar, Empty, PageHead } from '@/components/ui';
 import { listPeople, updatePerson, type PersonListRow } from '@/db/people';
 import { loadScores } from '@/db/ranking';
-import { ageInYear, birthDay, birthMonth, birthdaysIcs, birthdaysInMonth, turningAge } from '@/lib/birthdays';
+import { ageInYear, birthDay, birthMonth, birthdaysIcs, birthdaysInMonth, holidaysInMonth, turningAge } from '@/lib/birthdays';
 import { daysUntilBirthday, formatBirthday, relativeDays } from '@/lib/dates';
 import { useQuery, useStore } from '@/lib/store';
 
@@ -129,6 +129,7 @@ function BirthdayCalendar({ people, today }: { people: PersonListRow[]; today: D
   const [view, setView] = useState({ y: today.getFullYear(), m: today.getMonth() + 1 });
   const [picked, setPicked] = useState<number | null>(today.getDate());
   const byDay = birthdaysInMonth(people, view.y, view.m);
+  const holidays = holidaysInMonth(view.y, view.m);
   const first = new Date(view.y, view.m - 1, 1).getDay();
   const days = new Date(view.y, view.m, 0).getDate();
   const isThisMonth = view.y === today.getFullYear() && view.m === today.getMonth() + 1;
@@ -177,16 +178,18 @@ function BirthdayCalendar({ people, today }: { people: PersonListRow[]; today: D
           if (d === null) return <span key={`x${i}`} className="bday-day empty" />;
           const list = byDay.get(d) ?? [];
           const isToday = isThisMonth && d === today.getDate();
+          const holiday = holidays.get(d);
           return (
             <button
               key={d}
               type="button"
               role="gridcell"
-              className={`bday-day${list.length ? ' has' : ''}${isToday ? ' today' : ''}${picked === d ? ' picked' : ''}`}
+              className={`bday-day${list.length ? ' has' : ''}${holiday ? ' holiday' : ''}${isToday ? ' today' : ''}${picked === d ? ' picked' : ''}`}
               onClick={() => setPicked(d)}
-              aria-label={`${MONTHS[view.m - 1]} ${d}${list.length ? `: ${list.map((p) => p.name).join(', ')}` : ''}`}
+              aria-label={`${MONTHS[view.m - 1]} ${d}${holiday ? `, ${holiday}` : ''}${list.length ? `: ${list.map((p) => p.name).join(', ')}` : ''}`}
             >
               <span className="bday-num">{d}</span>
+              {holiday && <span className="bday-holiday" aria-hidden>{holiday}</span>}
               {list.length > 0 && (
                 <>
                   <span className="bday-faces" aria-hidden>
@@ -199,7 +202,8 @@ function BirthdayCalendar({ people, today }: { people: PersonListRow[]; today: D
                   <span className="bday-names" aria-hidden>
                     {list.slice(0, 3).map((p) => (
                       <span key={p.id} className="bday-name">
-                        🎂 {p.name.split(' ')[0]}
+                        <Avatar name={p.name} photo={p.photo} size={18} />
+                        <span>{p.name.split(' ')[0]}</span>
                       </span>
                     ))}
                     {list.length > 3 && <span className="bday-more">+{list.length - 3} more</span>}
@@ -214,6 +218,7 @@ function BirthdayCalendar({ people, today }: { people: PersonListRow[]; today: D
         <div className="bday-picked">
           <h3 className="small muted">
             {new Date(view.y, view.m - 1, picked).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
+            {holidays.has(picked) ? ` · ${holidays.get(picked)}` : ''}
           </h3>
           {shown.length ? (
             <ul className="list">
@@ -226,7 +231,7 @@ function BirthdayCalendar({ people, today }: { people: PersonListRow[]; today: D
                       <span className="person-text">
                         <span className="person-name">{p.name}</span>
                         <span className="person-sub">
-                          🎂 {age !== null ? `Turns ${age}` : 'Birthday'}
+                          {age !== null ? `Turns ${age}` : 'Birthday'}
                           {p.city ? ` · 📍 ${p.city}` : ''}
                         </span>
                       </span>

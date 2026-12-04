@@ -408,8 +408,6 @@ export function ContactButton({ source, href, name, caption }: { source: string;
   const [label, color] = SOURCE_STYLE[source] ?? [source, 'var(--muted)'];
   const glyph = SOURCE_GLYPH[source];
   const [choosing, setChoosing] = useState(false);
-  const tel = /^(tel|sms|mailto):/.test(href);
-  const app = PHONE_OS ? appProfileUrl(source, href, PHONE_OS) : null;
   // On a computer there's no calling or texting: the phone icon just says whose number it is and where from.
   if (!CAN_CALL && /^(tel|sms):/.test(href)) {
     if (caption) return null;
@@ -458,24 +456,9 @@ export function ContactButton({ source, href, name, caption }: { source: string;
     <a
       className={`contact-btn${caption ? ' captioned' : ''}`}
       style={{ color }}
-      href={app && PHONE_OS === 'android' ? app : href}
-      target={tel || app ? undefined : '_blank'}
-      rel="noreferrer"
+      {...profileLinkProps(source, href)}
       title={what}
       aria-label={what}
-      onClick={(e) => {
-        e.stopPropagation();
-        if (!app || PHONE_OS !== 'ios') return;
-        // Try the app; if the page is still showing a moment later, it isn't installed: use the website.
-        e.preventDefault();
-        const fallback = setTimeout(() => {
-          if (!document.hidden) location.href = href;
-        }, 1200);
-        const cancel = () => clearTimeout(fallback);
-        document.addEventListener('visibilitychange', cancel, { once: true });
-        addEventListener('pagehide', cancel, { once: true });
-        location.href = app;
-      }}
     >
       {glyph ? (
         <svg width={22} height={22} viewBox="0 0 24 24" aria-hidden="true">
@@ -486,6 +469,44 @@ export function ContactButton({ source, href, name, caption }: { source: string;
       )}
       {caption && <span className="contact-caption">{caption}</span>}
     </a>
+  );
+}
+
+/**
+ * Link attributes for opening someone's profile: on a phone, in the platform's own app when it's
+ * installed (Android falls back to the website by itself; iOS tries the app, then the website).
+ */
+export function profileLinkProps(source: string, href: string) {
+  const tel = /^(tel|sms|mailto):/.test(href);
+  const app = PHONE_OS ? appProfileUrl(source, href, PHONE_OS) : null;
+  return {
+    href: app && PHONE_OS === 'android' ? app : href,
+    target: tel || app ? undefined : '_blank',
+    rel: 'noreferrer',
+    onClick: (e: MouseEvent<HTMLAnchorElement>) => {
+      e.stopPropagation();
+      if (!app || PHONE_OS !== 'ios') return;
+      // Try the app; if the page is still showing a moment later, it isn't installed: use the website.
+      e.preventDefault();
+      const fallback = setTimeout(() => {
+        if (!document.hidden) location.href = href;
+      }, 1200);
+      const cancel = () => clearTimeout(fallback);
+      document.addEventListener('visibilitychange', cancel, { once: true });
+      addEventListener('pagehide', cancel, { once: true });
+      location.href = app;
+    },
+  };
+}
+
+/** A source's brand mark on its own, in its color. */
+export function SourceGlyph({ source, size = 18 }: { source: string; size?: number }) {
+  const [label, color] = SOURCE_STYLE[source] ?? [source, 'var(--muted)'];
+  const glyph = SOURCE_GLYPH[source];
+  return (
+    <span style={{ color, display: 'inline-flex' }} aria-hidden>
+      {glyph ? <svg width={size} height={size} viewBox="0 0 24 24">{glyph}</svg> : <span className="source-icon-text">{label.slice(0, 2)}</span>}
+    </span>
   );
 }
 

@@ -251,14 +251,19 @@ export function PersonPage() {
   // Instagram first; LinkedIn when that's all we have.
   const linkedinUrl = sourceLinks(sources.filter((x) => x.source === 'linkedin')).linkedin ?? null;
   const fromIgChatsOnly = !igHandle && sources.some((s) => s.source === 'instagram');
-  // The phone layout's big buttons under their name: call, text, email, then their profiles.
-  const links = sourceLinks(sources);
+  // The phone layout's big buttons under their name: call, text, email. Their profiles are in the social row.
   const digits = form.phone.replace(/[^\d+]/g, '');
   const quick: [string, string, string][] = [];
   if (digits) quick.push(['phone', `tel:${digits}`, 'Call'], ['sms', `sms:${digits}`, 'Text']);
   if (form.email.trim()) quick.push(['email', `mailto:${form.email.trim()}`, 'Email']);
-  if (igHandle) quick.push(['instagram', instagramUrl(igHandle), 'Instagram']);
-  for (const [s, caption] of [['linkedin', 'LinkedIn'], ['facebook', 'Facebook'], ['discord', 'Discord']] as const) if (links[s]) quick.push([s, links[s]!, caption]);
+  // Every other place they're from, after their Instagram pills (in the usual icon order).
+  const otherLinks = Object.entries(sourceLinks(sources, form.phone))
+    .filter(([s]) => s !== 'instagram')
+    .sort(([a], [b]) => SOURCE_ORDER.indexOf(a) - SOURCE_ORDER.indexOf(b));
+  const reload = async () => {
+    setSources(await getSources(db, id!));
+    bump();
+  };
 
   if (missing) return <div className="page"><p className="empty">This person no longer exists. <Link to="/people">Back to People</Link></p></div>;
 

@@ -89,3 +89,50 @@ export function ageInYear(birthday: string | null, year: number): number | null 
   const age = year - Number(birthday.slice(0, 4));
   return age > 0 ? age : null;
 }
+
+/** The nth (1-based) weekday (0 = Sunday) of a month, or the last one when n is -1. */
+function nthWeekday(year: number, month: number, weekday: number, n: number): number {
+  if (n === -1) {
+    const last = new Date(year, month, 0);
+    return last.getDate() - ((last.getDay() - weekday + 7) % 7);
+  }
+  const first = new Date(year, month - 1, 1).getDay();
+  return 1 + ((weekday - first + 7) % 7) + (n - 1) * 7;
+}
+
+/** Easter Sunday (Gregorian), as [month, day]. */
+function easter(year: number): [number, number] {
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100;
+  const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  return [Math.floor((h + l - 7 * m + 114) / 31), ((h + l - 7 * m + 114) % 31) + 1];
+}
+
+/** Major (US) holidays in a month (1-based), by day, like a regular calendar shows. */
+export function holidaysInMonth(year: number, month: number): Map<number, string> {
+  const list: [number, number, string][] = [
+    [1, 1, "New Year's Day"],
+    [1, nthWeekday(year, 1, 1, 3), 'Martin Luther King Jr. Day'],
+    [2, 14, "Valentine's Day"],
+    [2, nthWeekday(year, 2, 1, 3), "Presidents' Day"],
+    [3, 17, "St. Patrick's Day"],
+    [...easter(year), 'Easter'],
+    [5, nthWeekday(year, 5, 0, 2), "Mother's Day"],
+    [5, nthWeekday(year, 5, 1, -1), 'Memorial Day'],
+    [6, nthWeekday(year, 6, 0, 3), "Father's Day"],
+    [6, 19, 'Juneteenth'],
+    [7, 4, 'Independence Day'],
+    [9, nthWeekday(year, 9, 1, 1), 'Labor Day'],
+    [10, nthWeekday(year, 10, 1, 2), 'Columbus Day'],
+    [10, 31, 'Halloween'],
+    [11, 11, 'Veterans Day'],
+    [11, nthWeekday(year, 11, 4, 4), 'Thanksgiving'],
+    [12, 24, 'Christmas Eve'],
+    [12, 25, 'Christmas'],
+    [12, 31, "New Year's Eve"],
+  ];
+  const out = new Map<number, string>();
+  for (const [m, d, name] of list) if (m === month) out.set(d, out.has(d) ? `${out.get(d)} · ${name}` : name);
+  return out;
+}

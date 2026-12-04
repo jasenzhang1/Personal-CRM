@@ -866,7 +866,10 @@ kbd { font: inherit; font-size: 0.85em; padding: 1px 5px; border: 1px solid var(
 .bday-day.today .bday-num { color: #fff; background: var(--primary); border-radius: 999px; width: 24px; height: 24px; display: grid; place-items: center; }
 .bday-faces { display: none; }
 .bday-names { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.bday-name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bday-name { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; font-weight: 600; }
+.bday-name .avatar { flex: none; }
+.bday-name > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bday-holiday { font-size: 11px; font-weight: 600; color: var(--primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .bday-more { font-size: 11px; color: var(--muted); }
 .bday-picked { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 8px; }
 .bday-picked h3 { margin: 0 0 4px 4px; font-weight: 600; }
@@ -874,6 +877,8 @@ kbd { font: inherit; font-size: 0.85em; padding: 1px 5px; border: 1px solid var(
   .bday-cal { padding: 8px; }
   .bday-day { min-height: 52px; align-items: center; padding: 3px 0; }
   .bday-names { display: none; }
+  .bday-holiday { display: none; }
+  .bday-day.holiday:not(.today) .bday-num { color: var(--primary); }
   .bday-faces { display: flex; align-items: center; justify-content: center; gap: 1px; max-width: 100%; overflow: hidden; }
   .bday-faces .avatar + .avatar { margin-left: -8px; }
   .bday-faces .avatar { box-shadow: 0 0 0 1.5px var(--surface); }
