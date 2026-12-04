@@ -109,7 +109,21 @@ function easter(year: number): [number, number] {
   return [Math.floor((h + l - 7 * m + 114) / 31), ((h + l - 7 * m + 114) % 31) + 1];
 }
 
-/** Major (US) holidays in a month (1-based), by day, like a regular calendar shows. */
+
+/**
+ * Lunar-calendar holidays can't be worked out with a simple formula, so these are looked up
+ * (month, day) by year. Extend the tables when they run out.
+ */
+const LUNAR_NEW_YEAR: Record<number, [number, number]> = {
+  2020: [1, 25], 2021: [2, 12], 2022: [2, 1], 2023: [1, 22], 2024: [2, 10], 2025: [1, 29], 2026: [2, 17], 2027: [2, 6],
+  2028: [1, 26], 2029: [2, 13], 2030: [2, 3], 2031: [1, 23], 2032: [2, 11], 2033: [1, 31], 2034: [2, 19], 2035: [2, 8],
+};
+const DIWALI: Record<number, [number, number]> = {
+  2020: [11, 14], 2021: [11, 4], 2022: [10, 24], 2023: [11, 12], 2024: [10, 31], 2025: [10, 20], 2026: [11, 8], 2027: [10, 29],
+  2028: [10, 17], 2029: [11, 5], 2030: [10, 26], 2031: [11, 14], 2032: [11, 2], 2033: [10, 22], 2034: [11, 10], 2035: [10, 30],
+};
+
+/** Major holidays (US, plus Lunar New Year and Diwali) in a month (1-based), by day, like a regular calendar shows. */
 export function holidaysInMonth(year: number, month: number): Map<number, string> {
   const list: [number, number, string][] = [
     [1, 1, "New Year's Day"],
@@ -132,6 +146,8 @@ export function holidaysInMonth(year: number, month: number): Map<number, string
     [12, 25, 'Christmas'],
     [12, 31, "New Year's Eve"],
   ];
+  if (LUNAR_NEW_YEAR[year]) list.push([...LUNAR_NEW_YEAR[year], 'Lunar New Year']);
+  if (DIWALI[year]) list.push([...DIWALI[year], 'Diwali']);
   const out = new Map<number, string>();
   for (const [m, d, name] of list) if (m === month) out.set(d, out.has(d) ? `${out.get(d)} · ${name}` : name);
   return out;

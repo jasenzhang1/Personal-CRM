@@ -15,3 +15,9 @@ test('Easter', () => {
   assert.equal(holidaysInMonth(2025, 4).get(20), 'Easter');
   assert.equal(holidaysInMonth(2024, 3).get(31), 'Easter');
 });
+
+test('Lunar New Year and Diwali', () => {
+  assert.equal(holidaysInMonth(2026, 2).get(17), 'Lunar New Year');
+  assert.equal(holidaysInMonth(2026, 11).get(8), 'Diwali');
+  assert.equal(holidaysInMonth(2024, 10).get(31), 'Halloween · Diwali');
+});
