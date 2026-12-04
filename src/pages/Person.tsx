@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { Avatar, Chips, Closeness, ContactButton, EditableScore, Modal, SOURCE_ORDER, SourceGlyph, SourceIcon, TagInput, instagramUrl, profileLinkProps } from '@/components/ui';
+import { Avatar, Chips, Closeness, ContactButton, EditableScore, Modal, formatPhone, SOURCE_ORDER, SourceGlyph, SourceIcon, TagInput, instagramUrl, profileLinkProps } from '@/components/ui';
 import { mergePeople, splitAccounts } from '@/db/merge';
 import { sourceLinks } from '@/lib/sourceLinks';
 import { MergeForm } from './Duplicates';
@@ -68,6 +68,17 @@ const toForm = (p: Person): Form => ({
   circle: p.circle, photo: p.photo, tags: [],
 });
 
+/** "https://www.linkedin.com/in/jane-doe-123/" → "jane-doe-123", or null for other kinds of links. */
+const linkedinHandle = (url: string) => {
+  const m = /linkedin\.com\/(?:in|company|school)\/([^/?#]+)/i.exec(url);
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return m[1];
+  }
+};
+
 const blank = (s: string) => (s.trim() ? s.trim() : null);
 const pad2 = (s: string) => s.padStart(2, '0');
 const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocaleDateString(undefined, { month: 'long' }));
@@ -79,7 +90,7 @@ export function PersonPage() {
   const isNew = idParam === 'new';
   const id = isNew ? null : Number(idParam);
   const navigate = useNavigate();
-  const { db, bump, proMode } = useStore();
+  const { db, bump, proMode, editing } = useStore();
 
   const [person, setPerson] = useState<Person | null>(null);
   const [missing, setMissing] = useState(false);
@@ -325,7 +336,7 @@ export function PersonPage() {
             </span>
             <input type="file" accept="image/*" hidden onChange={(e) => pickPhoto(e.target.files?.[0])} aria-label="Change photo" />
           </label>
-          {form.photo && (
+          {editing && form.photo && (
             <button type="button" className="link-btn small" onClick={() => set('photo', null)}>
               Remove
             </button>
@@ -356,7 +367,7 @@ export function PersonPage() {
           {id !== null && (
             <div className="social-row" aria-label="Their accounts">
               {igAccounts.map((a, i) => (
-                <span key={a.handle} className="social-pill ig">
+                <span key={a.handle} className={`social-pill ig${editing || igAccounts.length > 1 ? "" : " bare"}`}>
                   <a className="social-pill-link" {...profileLinkProps('instagram', instagramUrl(a.handle))} title={`Open @${a.handle} on Instagram`}>
                     <SourceGlyph source="instagram" size={18} />
                     <span className="social-handle">@{a.handle}</span>
@@ -367,14 +378,31 @@ export function PersonPage() {
                     ) : (
                       <button type="button" className="social-star" onClick={() => makeMainIg(a.ids[0])} title="Make this their main Instagram" aria-label={`Make @${a.handle} their main Instagram`}>☆</button>
                     ))}
-                  <button type="button" className="social-x" onClick={() => removeIg(a)} aria-label={`Remove @${a.handle}`} title={`Remove @${a.handle}`}>×</button>
+                  {editing && <button type="button" className="social-x" onClick={() => removeIg(a)} aria-label={`Remove @${a.handle}`} title={`Remove @${a.handle}`}>×</button>}
                 </span>
               ))}
-              {otherLinks.map(([s, href]) => (
-                <span key={s} className={`social-pill icon-only${s === 'phone' ? ' desktop-only' : ''}`}>
-                  <SourceIcon source={s} href={href} size={20} />
+              {digits && (
+                <span className="social-pill text-pill">
+                  <SourceIcon source="phone" href={`tel:${digits}`} size={18} />
+                  <span className="social-handle">{formatPhone(form.phone)}</span>
                 </span>
-              ))}
+              )}
+              {otherLinks.map(([s, href]) => {
+                if (s === 'phone') return null;
+                const handle = s === 'linkedin' && href ? linkedinHandle(href) : null;
+                return handle ? (
+                  <span key={s} className="social-pill text-pill">
+                    <a className="social-pill-link" {...profileLinkProps('linkedin', href!)} title={`Open ${handle} on LinkedIn`}>
+                      <SourceGlyph source="linkedin" size={18} />
+                      <span className="social-handle">{handle}</span>
+                    </a>
+                  </span>
+                ) : (
+                  <span key={s} className="social-pill icon-only">
+                    <SourceIcon source={s} href={href} size={20} />
+                  </span>
+                );
+              })}
               <AddAccount
                 personId={id}
                 have={new Set(otherLinks.filter(([, href]) => href).map(([s]) => s))}
