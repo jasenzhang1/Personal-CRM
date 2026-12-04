@@ -325,6 +325,44 @@ test('Facebook birthdays file fills in birthdays by name, never over one you typ
   assert.throws(() => parseExportFile('facebook_birthdays.json', JSON.stringify({ kind: FB_BIRTHDAYS_MARK, friends: [{ name: 'X', date: null }] })), /no birthdays/);
 });
 
+test('Facebook birthdays: a tooltip saved under the wrong friend goes to the friend it names, and fixes the wrong date', async () => {
+  const { parseFacebook, parseExportFile, FB_BIRTHDAYS_MARK } = await import('../src/sync/parsers.ts');
+  const db = fakeDb();
+  await migrate(db);
+  const names = ['Jason Yang', 'Cindy Pang', 'Jeremy Zhang', 'Rex Gonzales', 'Sarah Liu', 'Lone Friend'];
+  await ingest(db, 'facebook', parseFacebook({ friends_v2: names.map((name) => ({ name, timestamp: 1600000000 })) }));
+  // What the first bookmark saved: each tooltip one friend late, a friend whose own tooltip was
+  // never saved, and two friends both called Sarah Liu.
+  const shifted = {
+    kind: FB_BIRTHDAYS_MARK,
+    saved_at: '2026-12-04T18:00:00.000Z',
+    friends: [
+      { name: 'Jason Yang', date: "Rahul Kayithi's Birthday is July 19", section: 'July' },
+      { name: 'Cindy Pang', date: "Jason Yang's Birthday is July 19", section: 'July' },
+      { name: 'Jeremy Zhang', date: "Cindy Pang's Birthday is July 20", section: 'July' },
+      { name: 'Rex Gonzales', date: "Jeremy Zhang's Birthday is July 21", section: 'July' },
+      { name: 'Lone Friend', date: "Rex Gonzales's Birthday is July 22", section: 'July' },
+      { name: 'Sarah Liu', url: 'https://www.facebook.com/sarah.one', date: "Somebody's Birthday is May 30", section: 'May' },
+      { name: 'Sarah Liu', url: 'https://www.facebook.com/sarah.two', date: "Sarah Liu's Birthday is June 25", section: 'June' },
+    ],
+  };
+  // The wrong dates the first version put in, plus one you typed yourself.
+  const wrong: Record<string, string> = { 'Jason Yang': '07-19', 'Cindy Pang': '07-19', 'Jeremy Zhang': '07-20', 'Rex Gonzales': '07-21', 'Lone Friend': '07-22', 'Sarah Liu': '05-30' };
+  for (const [name, b] of Object.entries(wrong)) await db.runAsync('UPDATE people SET birthday = ? WHERE name = ?', b, name);
+  await db.runAsync("UPDATE people SET birthday = '01-01' WHERE name = 'Jason Yang'");
+
+  const res = await ingest(db, 'facebook', parseExportFile('facebook_birthdays.json', JSON.stringify(shifted)).candidates);
+  const bday = async (name: string) => (await db.getFirstAsync('SELECT birthday FROM people WHERE name = ?', name)).birthday;
+  assert.equal(await bday('Jeremy Zhang'), '07-21');
+  assert.equal(await bday('Cindy Pang'), '07-20');
+  assert.equal(await bday('Rex Gonzales'), '07-22');
+  assert.equal(await bday('Jason Yang'), '01-01'); // typed by you: kept
+  assert.equal(await bday('Lone Friend'), null); // their own date isn't in the file: wrong one removed
+  assert.equal(await bday('Sarah Liu'), null); // two Sarah Lius: can't tell whose date is whose
+  assert.equal(res.birthdays, 3);
+  assert.equal(res.birthdaysCleared, 2);
+});
+
 test('the Facebook bookmarks are valid JavaScript', async () => {
   const { fbBirthdaysBookmarklet } = await import('../src/lib/fbBirthdays.ts');
   const { fbLinksBookmarklet } = await import('../src/lib/fbFriendLinks.ts');

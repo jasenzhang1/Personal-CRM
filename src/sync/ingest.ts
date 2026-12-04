@@ -14,8 +14,10 @@ export interface IngestResult {
   relabeled: number;
   /** Possible renames (an account vanished and one with the same connection date appeared), listed on Duplicates. */
   maybeRenamed: number;
-  /** People whose birthday this import filled in. */
+  /** People whose birthday this import filled in (or corrected, see Candidate.replacesBirthday). */
   birthdays: number;
+  /** Wrong birthdays an earlier import put in, taken off because the right one isn't known. */
+  birthdaysCleared: number;
 }
 
 const digits = (s: string) => s.replace(/\D/g, '');
@@ -38,7 +40,7 @@ const nameKey = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 export async function ingest(db: SQLiteDatabase, source: SourceKind, candidates: Candidate[]): Promise<IngestResult> {
   const baselineKey = `baseline_${source}`;
   const baseline = (await getSetting(db, baselineKey)) === null;
-  const result: IngestResult = { source, total: candidates.length, added: 0, linked: 0, baseline, relabeled: 0, maybeRenamed: 0, birthdays: 0 };
+  const result: IngestResult = { source, total: candidates.length, added: 0, linked: 0, baseline, relabeled: 0, maybeRenamed: 0, birthdays: 0, birthdaysCleared: 0 };
 
   // Accounts you took off someone by hand stay off.
   const removed = new Set(
@@ -114,12 +116,17 @@ export async function ingest(db: SQLiteDatabase, source: SourceKind, candidates:
         const fill: Record<string, string> = {};
         if (!person.email && email) fill.email = email;
         if (!person.phone && phone) fill.phone = phone;
-        if (!person.birthday && c.birthday) {
+        if (c.birthday && (!person.birthday || person.birthday === c.replacesBirthday)) {
           fill.birthday = c.birthday;
           result.birthdays++;
         }
         if (!person.photo && c.photo) fill.photo = c.photo;
         if (!person.company && c.company) fill.company = c.company;
+        if (!c.birthday && c.replacesBirthday && person.birthday === c.replacesBirthday) {
+          await db.runAsync('UPDATE people SET birthday = NULL, updated_at = ? WHERE id = ?', t, person.id);
+          person.birthday = null;
+          result.birthdaysCleared++;
+        }
         if (!person.title && c.title) fill.title = c.title;
         if (!person.city && c.city) fill.city = c.city;
         if (!person.met_on && c.connectedOn) fill.met_on = c.connectedOn;

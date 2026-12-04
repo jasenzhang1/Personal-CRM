@@ -9,7 +9,9 @@
  * The bookmark only grabs each friend's name, profile link and the text near them that looks like
  * a date ("December 15", "Tomorrow", "12/15"...). Turning that text into a date happens in the app
  * (parseFbBirthdayText in sync/parsers), where it can be tested and fixed without a new bookmark.
- * When a friend shows only as a photo, it hovers them and reads the tooltip Facebook shows.
+ * When a friend shows only as a photo, it hovers them and reads the tooltip Facebook shows, taking
+ * only a tooltip that names them (the previous friend's can still be showing), and text that names
+ * someone else ("Cindy Pang's Birthday is July 20") is never kept for this friend.
  */
 
 import { FB_BIRTHDAYS_MARK } from '@/sync/parsers';
@@ -21,6 +23,7 @@ const SOURCE = String.raw`(async () => {
   const RESERVED = /^(friends|groups|pages|events|watch|marketplace|gaming|search|messages|notifications|settings|bookmarks|photo|photos|reel|reels|stories|story\.php|help|policies|privacy|login|hashtag|me|profile\.php)$/i;
   const DATEISH = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\b\d{1,2}\s+(of\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b\d{1,2}\/\d{1,2}\b|\b(today|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
   const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const norm = (s) => s.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
   const root = () => document.querySelector('[role="main"]') || document.body;
   const profileUrl = (a) => {
     let u;
@@ -40,7 +43,8 @@ const SOURCE = String.raw`(async () => {
   };
   const dated = (text, name) => {
     if (!text) return null;
-    const t = name ? text.split(name).join(' ') : text;
+    const t = name ? norm(text).split(norm(name)).join(' ') : norm(text);
+    if (/\p{L}['’]s birthday is/iu.test(t)) return null;
     return DATEISH.test(t) ? text.replace(/\s+/g, ' ').trim().slice(0, 200) : null;
   };
   const found = new Map();
@@ -92,6 +96,7 @@ const SOURCE = String.raw`(async () => {
   }
   collect();
   const fire = (el, types) => { for (const t of types) { const E = t.startsWith('pointer') && window.PointerEvent ? PointerEvent : MouseEvent; el.dispatchEvent(new E(t, { bubbles: !/enter|leave/.test(t), view: window })); } };
+  const tips = () => [...document.querySelectorAll('[role="tooltip"]')].map((t) => (t.innerText || '').trim()).filter(Boolean);
   const missing = named().filter((f) => !f.date);
   for (let i = 0; i < missing.length && !stopped; i++) {
     const f = missing[i];
@@ -102,9 +107,13 @@ const SOURCE = String.raw`(async () => {
     el.scrollIntoView({ block: 'center' });
     const target = el.querySelector('img, svg, image') || el;
     fire(target, ['pointerover', 'pointerenter', 'mouseover', 'mouseenter']);
-    await sleep(800);
-    const tip = [...document.querySelectorAll('[role="tooltip"]')].map((t) => t.innerText).join('\n');
+    let tip = null;
+    for (let w = 0; w < 25 && !tip; w++) {
+      await sleep(100);
+      tip = tips().find((t) => norm(t).includes(norm(f.name))) || null;
+    }
     fire(target, ['pointerout', 'pointerleave', 'mouseout', 'mouseleave']);
+    for (let w = 0; w < 10 && tips().length; w++) await sleep(100);
     const d = dated(tip, f.name);
     if (d) f.date = d;
   }

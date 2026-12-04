@@ -18,6 +18,8 @@ export interface Candidate {
   emails?: string[];
   /** 'MM-DD' or 'YYYY-MM-DD' */
   birthday?: string;
+  /** A wrong birthday an earlier import put in: replaced by `birthday` (or cleared, without one) if it's still there. */
+  replacesBirthday?: string;
   /** When the connection was made, 'YYYY-MM-DD'. */
   connectedOn?: string;
   company?: string;
@@ -464,6 +466,7 @@ export function parseMany(entries: { name: string; text: string }[]): ParsedBatc
           had.handle ??= c.handle;
           had.connectedOn ??= c.connectedOn;
           had.birthday ??= c.birthday;
+          had.replacesBirthday ??= c.replacesBirthday;
           continue;
         }
         ids.set(c.externalId, c);
@@ -661,17 +664,54 @@ export function parseFacebookBirthdays(json: unknown): Candidate[] | null {
   const j = json as { kind?: unknown; saved_at?: unknown; friends?: unknown } | null;
   if (!j || typeof j !== 'object' || j.kind !== FB_BIRTHDAYS_MARK || !Array.isArray(j.friends)) return null;
   const saved = typeof j.saved_at === 'string' && !Number.isNaN(Date.parse(j.saved_at)) ? new Date(j.saved_at) : new Date();
+  const friends = (j.friends as { name?: unknown; url?: unknown; date?: unknown; section?: unknown }[]).map((f) => ({
+    name: typeof f?.name === 'string' ? f.name.trim() : '',
+    url: typeof f?.url === 'string' ? f.url : '',
+    date: typeof f?.date === 'string' ? f.date : '',
+    section: typeof f?.section === 'string' ? f.section : '',
+  }));
+  // Tooltips say whose birthday they are ("Jeremy Zhang's Birthday is July 21"). The first
+  // version of the bookmark sometimes saved the previous friend's tooltip under the next friend,
+  // so each tooltip goes to the person it names, wherever in the file it was saved.
+  const named = new Map<string, string>();
+  for (const f of friends) for (const [who, date] of birthdayPhrases(f.date)) if (!named.has(who)) named.set(who, date);
+  // Two friends with the same name: a tooltip can't say which one it's about, so neither gets one.
+  const count = new Map<string, number>();
+  for (const f of friends) count.set(personKey(f.name), (count.get(personKey(f.name)) ?? 0) + 1);
   const seen = new Set<string>();
   const out: Candidate[] = [];
-  for (const f of j.friends as { name?: unknown; url?: unknown; date?: unknown; section?: unknown }[]) {
-    const name = typeof f?.name === 'string' ? f.name.trim() : '';
-    const birthday = typeof f?.date === 'string' ? parseFbBirthdayText(f.date, name, typeof f.section === 'string' ? f.section : '', saved) : undefined;
-    if (!name || !birthday || seen.has(name.toLowerCase())) continue;
-    seen.add(name.toLowerCase());
-    const url = typeof f.url === 'string' ? parseFacebookUrl(f.url) : null;
-    out.push({ source: 'facebook', externalId: name.toLowerCase(), name, birthday, ...(url ? { handle: url } : {}) });
+  for (const f of friends) {
+    const key = personKey(f.name);
+    if (!f.name || seen.has(key)) continue;
+    const shared = count.get(key)! > 1;
+    const own = shared ? undefined : named.get(key);
+    // A tooltip naming only other people says nothing about this friend.
+    const text = own ?? (shared || birthdayPhrases(f.date).length ? '' : f.date);
+    const birthday = text ? parseFbBirthdayText(text, own ? '' : f.name, f.section, saved) : undefined;
+    // What the first version wrongly read here (someone else's date): safe to replace, or to
+    // clear when this friend's own date isn't in the file.
+    const misread = f.date ? parseFbBirthdayText(f.date, f.name, f.section, saved) : undefined;
+    if (!birthday && !misread) continue;
+    seen.add(key);
+    const url = f.url ? parseFacebookUrl(f.url) : null;
+    out.push({
+      source: 'facebook',
+      externalId: f.name.toLowerCase(),
+      name: f.name,
+      ...(birthday ? { birthday } : {}),
+      ...(misread && misread !== birthday ? { replacesBirthday: misread } : {}),
+      ...(url ? { handle: url } : {}),
+    });
   }
   return out;
+}
+
+const personKey = (s: string) => s.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** "Cindy Pang's Birthday is July 20 Jeremy Zhang's Birthday is July 21" → [[cindy pang, July 20], [jeremy zhang, July 21]]. */
+function birthdayPhrases(text: string): [string, string][] {
+  const re = new RegExp(`(.+?)['’]s birthday is (${MONTH_RE}\\s+\\d{1,2}(?:,\\s*\\d{4})?)`, 'gi');
+  return [...text.matchAll(re)].map((m) => [personKey(m[1]), m[2]]);
 }
 
 /* ---------------- Facebook in HTML format ---------------- */

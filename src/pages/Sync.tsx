@@ -314,7 +314,8 @@ type Log = { ok: boolean; text: string; link?: { to: string; label: string } };
 const describe = (r: IngestResult) =>
   `${SOURCE_LABELS[r.source]}: ${r.total} found · ${r.added} new${r.added ? (r.baseline ? ' → Older connections' : ' → Inbox') : ''} · ${r.linked} matched to people you already had` +
   (r.relabeled ? ` · ${r.relabeled} changed their username (updated)` : '') +
-  (r.birthdays ? ` · ${r.birthdays} ${r.birthdays === 1 ? 'birthday' : 'birthdays'} filled in` : '');
+  (r.birthdays ? ` · ${r.birthdays} ${r.birthdays === 1 ? 'birthday' : 'birthdays'} filled in or corrected` : '') +
+  (r.birthdaysCleared ? ` · ${r.birthdaysCleared} wrong ${r.birthdaysCleared === 1 ? 'birthday' : 'birthdays'} removed` : '');
 
 /** Log line pointing to Duplicates when an import found accounts that may have been renamed. */
 const renameLog = (r: IngestResult): Log[] =>
