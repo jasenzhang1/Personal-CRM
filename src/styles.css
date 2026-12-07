@@ -288,7 +288,8 @@ a.social-pill:hover, .social-pill.icon-only:hover, button.phone-pill:hover { bor
 .nickname-input { width: 100%; font-size: 15px; color: var(--muted, inherit); border: 0; background: transparent; padding: 2px 0; border-bottom: 1px solid transparent; }
 .nickname-input:focus { outline: none; border-bottom-color: var(--primary); color: inherit; }
 .person-name .nickname { font-weight: 400; opacity: 0.65; }
-.person-grid { display: grid; gap: 16px; }
+.person-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.person-grid > * { min-width: 0; }
 @media (min-width: 900px) { .person-grid { grid-template-columns: 3fr 2fr; align-items: start; } .person-page { max-width: 1100px; } }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field-label { font-size: 13px; font-weight: 600; color: var(--muted); }
@@ -816,9 +817,11 @@ kbd { font: inherit; font-size: 0.85em; padding: 1px 5px; border: 1px solid var(
   .person-page .score-hero .score-input { width: 68px; font-size: 22px; }
   .person-page .card.pad { padding: 14px; }
   .person-page .photo-hint { text-align: center; }
-  .bday-row { display: grid; grid-template-columns: 1.4fr 1fr 1fr; }
-  .bday-row .input.year { width: auto; }
-  .log-row { display: grid; grid-template-columns: 1fr 1fr; }
+  .bday-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); }
+  .bday-row > * { min-width: 0; }
+  .bday-row .input.year { width: 100%; }
+  .log-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .log-row > .input { min-width: 0; width: 100%; }
   .log-row > .btn { grid-column: 1 / -1; }
   .person-manage { flex-direction: column; align-items: stretch; }
 }
