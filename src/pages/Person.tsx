@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { Avatar, Chips, Closeness, ContactButton, EditableScore, Modal, formatPhone, SOURCE_ORDER, SourceGlyph, SourceIcon, TagInput, instagramUrl, profileLinkProps } from '@/components/ui';
+import { Avatar, CAN_CALL, CallOrText, Chips, Closeness, ContactButton, EditableScore, Modal, formatPhone, SOURCE_ORDER, SourceGlyph, SourceIcon, TagInput, instagramUrl, profileLinkProps } from '@/components/ui';
 import { mergePeople, splitAccounts } from '@/db/merge';
 import { sourceLinks } from '@/lib/sourceLinks';
 import { MergeForm } from './Duplicates';
@@ -264,10 +264,10 @@ export function PersonPage() {
   // Instagram first; LinkedIn when that's all we have.
   const linkedinUrl = sourceLinks(sources.filter((x) => x.source === 'linkedin')).linkedin ?? null;
   const fromIgChatsOnly = !igHandle && sources.some((s) => s.source === 'instagram');
-  // The phone layout's big buttons under their name: call, text, email. Their profiles are in the social row.
+  // The phone layout's big button under their name: email. Calling and texting are on their phone badge.
   const digits = form.phone.replace(/[^\d+]/g, '');
+  const [callOpen, setCallOpen] = useState(false);
   const quick: [string, string, string][] = [];
-  if (digits) quick.push(['phone', `tel:${digits}`, 'Call'], ['sms', `sms:${digits}`, 'Text']);
   if (form.email.trim()) quick.push(['email', `mailto:${form.email.trim()}`, 'Email']);
   // Every other place they're from, after their Instagram pills (in the usual icon order).
   const otherLinks = Object.entries(sourceLinks(sources, form.phone))
@@ -381,7 +381,16 @@ export function PersonPage() {
                   {editing && <button type="button" className="social-x" onClick={() => removeIg(a)} aria-label={`Remove @${a.handle}`} title={`Remove @${a.handle}`}>×</button>}
                 </span>
               ))}
-              {digits && (
+              {digits && CAN_CALL && (
+                <>
+                  <button type="button" className="social-pill text-pill phone-pill" onClick={() => setCallOpen(true)} title={`Call or text ${form.name}`} aria-label={`Call or text ${form.name}`}>
+                    <SourceGlyph source="phone" size={18} />
+                    <span className="social-handle">{formatPhone(form.phone)}</span>
+                  </button>
+                  <CallOrText open={callOpen} number={digits} name={form.name} onClose={() => setCallOpen(false)} />
+                </>
+              )}
+              {digits && !CAN_CALL && (
                 <span className="social-pill text-pill">
                   <SourceIcon source="phone" href={`tel:${digits}`} size={18} />
                   <span className="social-handle">{formatPhone(form.phone)}</span>
