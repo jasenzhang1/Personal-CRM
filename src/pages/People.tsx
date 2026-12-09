@@ -358,11 +358,22 @@ export function People({ archived = false, section }: { archived?: boolean; sect
     }
     return cols;
   }, []);
+  // On the Personal and Professional pages the page already says which type everyone is, so Type is
+  // hidden there unless you turn it on (remembered apart from the other columns).
+  const savedTypeOnPages = useQuery(async () => (await getSetting(db, 'people_type_on_pages')) === '1', []);
+  const [typeOnPages, setTypeOnPages] = useState<boolean | null>(null);
+  const showTypeHere = typeOnPages ?? savedTypeOnPages ?? false;
   const [showFilters, setShowFilters] = useState(false);
   const [visibleCols, setVisibleCols] = useState<ColumnKey[] | null>(null);
-  const colKeys = visibleCols ?? savedCols ?? DEFAULT_COLUMNS;
+  const baseCols = visibleCols ?? savedCols ?? DEFAULT_COLUMNS;
+  const colKeys = section ? COLUMN_ORDER.filter((k) => (k === 'type' ? showTypeHere : baseCols.includes(k))) : baseCols;
   const toggleCol = async (key: ColumnKey) => {
-    const next = colKeys.includes(key) ? colKeys.filter((k) => k !== key) : COLUMN_ORDER.filter((k) => k === key || colKeys.includes(k));
+    if (section && key === 'type') {
+      setTypeOnPages(!showTypeHere);
+      await setSetting(db, 'people_type_on_pages', showTypeHere ? null : '1');
+      return;
+    }
+    const next = baseCols.includes(key) ? baseCols.filter((k) => k !== key) : COLUMN_ORDER.filter((k) => k === key || baseCols.includes(k));
     setVisibleCols(next);
     await setSetting(db, 'people_columns', JSON.stringify(next));
   };
@@ -904,7 +915,14 @@ export function People({ archived = false, section }: { archived?: boolean; sect
                     {columns[k].label}
                   </label>
                 ))}
-                <button type="button" className="link-btn small" onClick={() => { setVisibleCols(DEFAULT_COLUMNS); setSetting(db, 'people_columns', null); }}>
+                <button type="button" className="link-btn small" onClick={() => {
+                    setVisibleCols(DEFAULT_COLUMNS);
+                    void setSetting(db, 'people_columns', null);
+                    if (section) {
+                      setTypeOnPages(false);
+                      void setSetting(db, 'people_type_on_pages', null);
+                    }
+                  }}>
                   Reset to default
                 </button>
               </div>
