@@ -68,15 +68,20 @@ export async function suggestRename(db: SQLiteDatabase, source: string, oldId: s
  * someone else, the two are only suggested as duplicates.
  */
 export async function renameInstagram(db: SQLiteDatabase, from: string, to: string, display: string, at: string) {
-  type Row = { display: string | null; follows_me: number; i_follow: number; follows_me_since: string | null; i_follow_since: string | null };
+  type Row = {
+    display: string | null; follows_me: number; i_follow: number;
+    follows_me_since: string | null; i_follow_since: string | null; follows_me_ts: number | null; i_follow_ts: number | null;
+  };
   const a = await db.getFirstAsync<Row>('SELECT * FROM ig_accounts WHERE username = ?', from);
   const b = await db.getFirstAsync<Row>('SELECT * FROM ig_accounts WHERE username = ?', to);
   await db.runAsync('DELETE FROM ig_accounts WHERE username IN (?, ?)', from, to);
   await db.runAsync(
-    `INSERT INTO ig_accounts (username, display, follows_me, i_follow, follows_me_since, i_follow_since, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO ig_accounts (username, display, follows_me, i_follow, follows_me_since, i_follow_since, follows_me_ts, i_follow_ts, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     to, display,
     Math.max(a?.follows_me ?? 0, b?.follows_me ?? 0), Math.max(a?.i_follow ?? 0, b?.i_follow ?? 0),
     a?.follows_me_since ?? b?.follows_me_since ?? null, a?.i_follow_since ?? b?.i_follow_since ?? null,
+    a?.follows_me_ts ?? b?.follows_me_ts ?? null, a?.i_follow_ts ?? b?.i_follow_ts ?? null,
     new Date().toISOString(),
   );
   await db.runAsync('UPDATE OR IGNORE ig_events SET username = ? WHERE username = ?', to, from);

@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from './types';
 
-const SCHEMA_VERSION = 17;
+const SCHEMA_VERSION = 18;
 
 /** Runs once when the database opens. Uses PRAGMA user_version for migrations. */
 export async function migrate(db: SQLiteDatabase): Promise<void> {
@@ -275,6 +275,13 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
       ALTER TABLE comparisons_v17 RENAME TO comparisons;
       CREATE INDEX IF NOT EXISTS comparisons_b ON comparisons(b);
     `);
+  }
+
+  if (current < 18) {
+    // Exact follow times (unix seconds). A username change keeps them, so they tell renames apart
+    // even when you followed several people on the same day.
+    await addColumn(db, 'ig_accounts', 'follows_me_ts', 'INTEGER');
+    await addColumn(db, 'ig_accounts', 'i_follow_ts', 'INTEGER');
   }
 
   await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);

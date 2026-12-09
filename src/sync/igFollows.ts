@@ -27,6 +27,7 @@ export interface FollowEntry {
   username: string; // lowercase
   display: string; // as Instagram writes it
   at: string | null; // YYYY-MM-DD when the follow (or unfollow) happened
+  ts?: number | null; // the same moment in unix seconds
 }
 
 type Item = {
@@ -55,7 +56,7 @@ export function parseFollowList(text: string): FollowEntry[] {
     const display = (d?.value || label('username') || it.title || fromHref || '').trim().replace(/^@/, '');
     if (!display) continue;
     const ts = d?.timestamp ?? it.timestamp;
-    out.set(display.toLowerCase(), { username: display.toLowerCase(), display, at: ts ? isoDate(new Date(ts * 1000)) : null });
+    out.set(display.toLowerCase(), { username: display.toLowerCase(), display, at: ts ? isoDate(new Date(ts * 1000)) : null, ts: ts || null });
   }
   return [...out.values()];
 }
@@ -89,20 +90,34 @@ export async function syncFollowList(db: SQLiteDatabase, list: FollowList, entri
 
   const flag = list === 'followers' ? 'follows_me' : 'i_follow';
   const since = list === 'followers' ? 'follows_me_since' : 'i_follow_since';
+  const tsCol = list === 'followers' ? 'follows_me_ts' : 'i_follow_ts';
   const [gainKind, lossKind] = list === 'followers' ? ['followed_me', 'unfollowed_me'] : ['i_followed', 'i_unfollowed'];
   const now = new Date().toISOString();
   const current = new Set(entries.map((e) => e.username));
-  const beforeRows = await db.getAllAsync<{ username: string; since: string | null }>(`SELECT username, ${since} AS since FROM ig_accounts WHERE ${flag} = 1`);
+  const beforeRows = await db.getAllAsync<{ username: string; since: string | null; ts: number | null }>(
+    `SELECT username, ${since} AS since, ${tsCol} AS ts FROM ig_accounts WHERE ${flag} = 1`,
+  );
   const before = new Set(beforeRows.map((r) => r.username));
 
   await db.withTransactionAsync(async () => {
     if (previous) {
-      // Someone who vanished, and a "new" username with the same follow date from before the last
+      // Someone who vanished, and a "new" username with the same follow time from before the last
       // export (a real new follow is dated after it): they changed their username.
-      const gone = beforeRows.filter((r) => !current.has(r.username)).map((r) => ({ id: r.username, on: r.since }));
-      const arrived = entries.filter((e) => !before.has(e.username) && e.at && e.at < previous).map((e) => ({ id: e.username, on: e.at }));
+      const goneRows = beforeRows.filter((r) => !current.has(r.username));
+      const arrivedRows = entries.filter((e) => !before.has(e.username) && e.at && e.at < previous);
+      // The exact second first: it's almost never shared, so even busy days match surely.
+      const exact = matchRenames(
+        goneRows.filter((r) => r.ts).map((r) => ({ id: r.username, on: String(r.ts) })),
+        arrivedRows.filter((e) => e.ts).map((e) => ({ id: e.username, on: String(e.ts) })),
+      );
+      // Then by day, for accounts saved before exact times were kept.
+      const used = new Set(exact.flatMap((m) => [m.oldId, m.newId]));
+      const byDay = matchRenames(
+        goneRows.filter((r) => !r.ts && !used.has(r.username)).map((r) => ({ id: r.username, on: r.since })),
+        arrivedRows.filter((e) => !used.has(e.username)).map((e) => ({ id: e.username, on: e.at })),
+      );
       const byName = new Map(entries.map((e) => [e.username, e]));
-      for (const m of matchRenames(gone, arrived)) {
+      for (const m of [...exact, ...byDay]) {
         if (!m.unique) {
           await suggestRename(db, 'instagram', m.oldId, m.newId, exportDate);
           continue;
@@ -115,10 +130,11 @@ export async function syncFollowList(db: SQLiteDatabase, list: FollowList, entri
     }
     for (const e of entries) {
       await db.runAsync(
-        `INSERT INTO ig_accounts (username, display, ${flag}, ${since}, updated_at) VALUES (?, ?, 1, ?, ?)
+        `INSERT INTO ig_accounts (username, display, ${flag}, ${since}, ${tsCol}, updated_at) VALUES (?, ?, 1, ?, ?, ?)
          ON CONFLICT (username) DO UPDATE SET display = excluded.display, ${flag} = 1,
-           ${since} = COALESCE(excluded.${since}, ig_accounts.${since}), updated_at = excluded.updated_at`,
-        e.username, e.display, e.at, now,
+           ${since} = COALESCE(excluded.${since}, ig_accounts.${since}),
+           ${tsCol} = COALESCE(excluded.${tsCol}, ig_accounts.${tsCol}), updated_at = excluded.updated_at`,
+        e.username, e.display, e.at, e.ts ?? null, now,
       );
       if (previous && !before.has(e.username)) {
         res.gained++;

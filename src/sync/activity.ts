@@ -42,6 +42,13 @@ export async function importChats(db: SQLiteDatabase, threads: ThreadActivity[])
   const people = await db.getAllAsync<{ id: number; name: string }>('SELECT id, name FROM people');
   const sources = await db.getAllAsync<{ person_id: number; source: string; external_id: string }>('SELECT person_id, source, external_id FROM sources');
   const bySource = new Map(sources.map((s) => [`${s.source}:${s.external_id.toLowerCase()}`, s.person_id]));
+  // Instagram chat folders are "username_<thread number>". The number stays when they change their
+  // username, so it finds a chat you linked before even though the folder name changed.
+  const byThreadNo = new Map<string, { personId: number; key: string }>();
+  for (const s of sources) {
+    const no = s.source === 'instagram' ? igThreadNo(s.external_id) : null;
+    if (no) byThreadNo.set(no, { personId: s.person_id, key: s.external_id.toLowerCase() });
+  }
   const byName = new Map<string, number[]>();
   for (const p of people) byName.set(nameKey(p.name), [...(byName.get(nameKey(p.name)) ?? []), p.id]);
 
@@ -55,6 +62,13 @@ export async function importChats(db: SQLiteDatabase, threads: ThreadActivity[])
       results.set(th.source, r);
       r.chats++;
       const chatKey = `chat:${th.threadId}`.toLowerCase();
+
+      const renamedChat = th.source === 'instagram' && !bySource.has(`instagram:${chatKey}`) ? byThreadNo.get(igThreadNo(chatKey) ?? '') : undefined;
+      if (renamedChat) {
+        // Same chat under their new username: relabel the saved link instead of adding a second one.
+        await db.runAsync("UPDATE OR IGNORE sources SET external_id = ? WHERE source = 'instagram' AND external_id = ?", chatKey, renamedChat.key);
+        bySource.set(`instagram:${chatKey}`, renamedChat.personId);
+      }
 
       let personId =
         bySource.get(`${th.source}:${chatKey}`) ??
@@ -98,6 +112,11 @@ export async function importChats(db: SQLiteDatabase, threads: ThreadActivity[])
 
   for (const [source, map] of perSource) await replaceInteractions(db, source, map);
   return [...results.values()];
+}
+
+/** "chat:jane.doe_1234567890" → "1234567890" (null for anything that isn't an Instagram chat folder). */
+function igThreadNo(key: string): string | null {
+  return /^chat:.+_(\d{6,})$/i.exec(key)?.[1] ?? null;
 }
 
 function mergeDays(a: ActivityDay[], b: ActivityDay[]): ActivityDay[] {

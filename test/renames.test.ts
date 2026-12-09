@@ -100,6 +100,32 @@ test('several Instagram renames on the same date are only suggested on Duplicate
   assert.ok(pairs.every((p) => !p.strong));
 });
 
+test('renames on a busy follow day still match by the exact follow time', async () => {
+  const db = fakeDb();
+  await migrate(db);
+  // Three people followed you the same day, seconds apart; two of them change their username.
+  await importInstagram(db, followers(['sunflower', T], ['moonlight', T + 40], ['amy', T + 90]), '2026-10-01');
+  const r = await importInstagram(db, followers(['riverstone', T + 40], ['cloudnine', T], ['amy', T + 90]), '2026-11-16');
+  assert.deepEqual([r.renamed, r.gained, r.lost], [2, 0, 0]);
+  assert.deepEqual((await listPeople(db)).map((p) => p.ig_handle).sort(), ['amy', 'cloudnine', 'riverstone']);
+});
+
+test('an Instagram chat stays with its person after they change their username', async () => {
+  const { importChats } = await import('../src/sync/activity.ts');
+  const db = fakeDb();
+  await migrate(db);
+  await importInstagram(db, followers(['bob.k', T]), '2026-10-01');
+  const chat = (folder: string, name: string) =>
+    ({ source: 'instagram', threadId: folder, otherName: name, messages: 3, calls: 0, callSeconds: 0, days: [{ day: '2026-09-01', messages: 3, calls: 0, call_seconds: 0 }] }) as any;
+  const [first] = await importChats(db, [chat('bobk_1234567890123456', 'Bob K')]);
+  assert.equal(first.matched, 1);
+  // A newer export: new username, new display name, same thread number.
+  const [again] = await importChats(db, [chat('bobbykim_1234567890123456', 'Bobby')]);
+  assert.deepEqual([again.matched, again.skipped], [1, 0]);
+  const chats = await db.getAllAsync("SELECT external_id FROM sources WHERE external_id LIKE 'chat:%'");
+  assert.deepEqual(chats.map((c: any) => c.external_id), ['chat:bobbykim_1234567890123456']);
+});
+
 const discord = (id: string, name: string, username: string): Candidate => ({ source: 'discord', externalId: id, name, handle: `@${username}` });
 
 test('a Discord username change updates the handle, and the name if it was the old username', async () => {
