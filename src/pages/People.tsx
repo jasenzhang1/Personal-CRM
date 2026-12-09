@@ -3,9 +3,10 @@ import { formatBirthday, formatDate } from '@/lib/dates';
 import { Link, useLocation } from 'react-router';
 import { Avatar, Empty, LabelMenu, Modal, PageHead, Pager, PhoneNumber, PhotoIndicator, EditableScore, ScoreBadge, SOURCE_ORDER, SourceIcon, TagChip } from '@/components/ui';
 import { allTags, getPerson, listPeople, updatePerson, type PersonListRow, type PersonStatus } from '@/db/people';
-import { CIRCLES, circleInfo, SOURCE_LABELS, type Circle } from '@/lib/constants';
+import { CIRCLES, circleInfo, RATINGS, SOURCE_LABELS, type Circle, type Rating } from '@/lib/constants';
 import { describeScoreInfo } from '@/lib/ranking';
-import { inferCircle } from '@/lib/relationship';
+import { effectiveCircle, inferCircle, inRating } from '@/lib/relationship';
+import { RatingTabs } from './Rank';
 import { cityCode } from '@/lib/cityCode';
 import { guessCity } from '@/lib/location';
 import { CitySearch } from '@/components/CitySearch';
@@ -241,7 +242,13 @@ function writeView(key: string, v: Partial<View>) {
   }
 }
 
-export function People({ archived = false }: { archived?: boolean }) {
+/**
+ * A people list. `section` makes it the Personal or Professional page: only people of that type
+ * (Both shows on each), scored with that page's own rating. Archived lists everyone archived.
+ */
+export function People({ archived = false, section }: { archived?: boolean; section?: Rating }) {
+  const kind: Rating = section ?? 'personal';
+  const R = RATINGS[kind];
   const { db, bump, editing } = useStore();
   const { key: viewKey } = useLocation();
   const [saved] = useState(() => readView(viewKey));
@@ -290,8 +297,9 @@ export function People({ archived = false }: { archived?: boolean }) {
 
   const people = useQuery(async () => {
     const list = await listPeople(db, { status: FILTER_STATUS[filter], search, tag: tag || undefined });
-    return { list, scores: await loadScores(db, list) };
-  }, [filter, search, tag]);
+    const mine = section ? list.filter((p) => inRating(effectiveCircle(p.circle, p.sources, !!p.stage), section)) : list;
+    return { list: mine, scores: await loadScores(db, mine, undefined, kind) };
+  }, [filter, search, tag, section]);
   const tags = useQuery(() => allTags(db), []);
   // Cities for the filter, counting guesses too, so filtering by a city finds everyone shown there.
   const cities = useMemo(() => {
@@ -409,8 +417,8 @@ export function People({ archived = false }: { archived?: boolean }) {
       ),
     },
     score: {
-      label: 'Closeness',
-      title: '0–10. Faded = guessed from how much you talk. Click a score to set it yourself, or play Rank.',
+      label: R.score,
+      title: `Your ${R.label.toLowerCase()} rating, 0–10. Faded = guessed from how much you talk. Click a score to set it yourself, or play Rank.`,
       width: '150px',
       min: 110,
       render: (r) => (
@@ -419,7 +427,7 @@ export function People({ archived = false }: { archived?: boolean }) {
           title={r.why}
           guess={r.guess}
           onSave={async (n) => {
-            await setScoreByHand(db, r.id, n, r.activity);
+            await setScoreByHand(db, r.id, n, r.activity, kind);
             bump();
           }}
         />
@@ -768,7 +776,7 @@ export function People({ archived = false }: { archived?: boolean }) {
   return (
     <div className="page page-wide people-page">
       <PageHead
-        title={archived ? 'Archived' : 'People'}
+        title={archived ? 'Archived' : section ? R.label : 'People'}
         sub={
           rows ? (
             <>
@@ -800,8 +808,8 @@ export function People({ archived = false }: { archived?: boolean }) {
           </Link>
         )}
         {!archived && (
-          <Link className="btn secondary desktop-only" to="/rank">
-            🏆 Rank friends
+          <Link className="btn secondary desktop-only" to={R.rankPath}>
+            🏆 {kind === 'personal' ? 'Rank friends' : 'Rank professional'}
           </Link>
         )}
         <button type="button" className={`btn ${selecting ? 'primary' : 'secondary'}`} onClick={() => { setSelecting((v) => !v); setSelected(new Set()); }}>
@@ -816,6 +824,7 @@ export function People({ archived = false }: { archived?: boolean }) {
           </Link>
         )}
       </PageHead>
+      {section && <RatingTabs kind={section} to={(k) => RATINGS[k].path} />}
       <EditControls />
       {!archived && unlinked && unlinked.length > 0 && (
         <section className="card pad row-gap chat-only">
@@ -853,9 +862,18 @@ export function People({ archived = false }: { archived?: boolean }) {
         <div className={`filter-row${showFilters ? ' open' : ''}`}>
           <div className="row-gap selects">
             <select className="input" value={circle} onChange={(e) => resetPaging(setCircle)(e.target.value as CircleFilter)} aria-label="Personal or professional">
-              <option value="any">Personal & professional</option>
-              <option value="personal">Personal</option>
-              <option value="professional">Professional</option>
+              {section ? (
+                <>
+                  <option value="any">Everyone {section === 'personal' ? 'personal' : 'professional'}</option>
+                  <option value="both">Also {section === 'personal' ? 'professional' : 'personal'} (Both)</option>
+                </>
+              ) : (
+                <>
+                  <option value="any">Personal & professional</option>
+                  <option value="personal">Personal</option>
+                  <option value="professional">Professional</option>
+                </>
+              )}
               <option value="unset">Type not set</option>
               <option value="org">Looks like an organization</option>
             </select>

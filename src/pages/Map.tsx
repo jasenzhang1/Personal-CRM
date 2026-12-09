@@ -107,7 +107,7 @@ export function MapPage() {
             </label>
             {unplaced > 0 && (
               <span>
-                {unplaced.toLocaleString()} {unplaced === 1 ? 'person has' : 'people have'} no location. <Link to="/people">Add them on People →</Link>
+                {unplaced.toLocaleString()} {unplaced === 1 ? 'person has' : 'people have'} no location. <Link to="/personal">Add them on People →</Link>
               </span>
             )}
           </div>

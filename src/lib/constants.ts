@@ -17,6 +17,43 @@ export const CIRCLES: { key: Circle; label: string; color: string }[] = [
 ];
 export const circleInfo = (key: string | null | undefined) => CIRCLES.find((c) => c.key === key);
 
+/** The two separate rating systems: someone in "both" has one of each. */
+export type Rating = 'personal' | 'professional';
+
+export const RATINGS: Record<
+  Rating,
+  { key: Rating; label: string; score: string; icon: string; path: string; rankPath: string; question: string; recheck: string; zero: (first: string) => string; zeroDone: string; zeroButton: string; zeroState: string }
+> = {
+  personal: {
+    key: 'personal',
+    label: 'Personal',
+    score: 'Closeness',
+    icon: '👥',
+    path: '/personal',
+    rankPath: '/rank',
+    question: 'Who are you closer to these days?',
+    recheck: 'Just to check: who are you closer to?',
+    zero: (first) => `Not close to ${first} anymore`,
+    zeroDone: 'not close',
+    zeroButton: 'Not close anymore (set to 0)',
+    zeroState: 'Not close right now',
+  },
+  professional: {
+    key: 'professional',
+    label: 'Professional',
+    score: 'Professional',
+    icon: '💼',
+    path: '/professional',
+    rankPath: '/rank/professional',
+    question: 'Who matters more to you professionally right now?',
+    recheck: 'Just to check: who matters more professionally?',
+    zero: (first) => `${first} doesn’t matter professionally`,
+    zeroDone: 'not relevant professionally',
+    zeroButton: 'Not relevant professionally (set to 0)',
+    zeroState: 'Not relevant right now',
+  },
+};
+
 export const CLOSENESS_LABELS =['Unset', 'Acquaintance', 'Casual', 'Friend', 'Good friend', 'Inner circle'];
 
 export type Stage = 'lead' | 'contacted' | 'meeting' | 'proposal' | 'negotiation' | 'won' | 'lost';

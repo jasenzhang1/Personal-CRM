@@ -1,4 +1,4 @@
-import type { Circle } from './constants';
+import type { Circle, Rating } from './constants';
 
 const SOCIAL = new Set(['instagram', 'facebook', 'discord']);
 
@@ -12,3 +12,17 @@ export function inferCircle(sources: string[], inPipeline: boolean): Circle | nu
   const personal = sources.some((s) => SOCIAL.has(s));
   return pro && personal ? 'both' : pro ? 'professional' : personal ? 'personal' : null;
 }
+
+/**
+ * Which page(s) someone is on: what you set, else the guess, else Personal (phone and Gmail
+ * contacts with nothing else to go on are usually personal).
+ */
+export function effectiveCircle(circle: Circle | null, sources: string[], inPipeline: boolean): Circle {
+  return circle ?? inferCircle(sources, inPipeline) ?? 'personal';
+}
+
+/** Is someone of this type rated in this rating system? */
+export const inRating = (circle: Circle, rating: Rating) => circle === rating || circle === 'both';
+
+/** The ratings someone of this type has, personal first. */
+export const ratingsOf = (circle: Circle): Rating[] => (['personal', 'professional'] as const).filter((r) => inRating(circle, r));

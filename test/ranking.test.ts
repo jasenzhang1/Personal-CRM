@@ -365,3 +365,55 @@ test('setting a score by hand sticks exactly, and forgets old comparisons so a r
   await setScoreByHand(db, c, 14, 0);
   assert.equal((await loadScores(db, people)).get(c)!.score, 10, 'clamped to 10');
 });
+
+test('personal and professional ratings are kept apart: scores, answers and resets', async () => {
+  const { recordComparison, refitWeb, listComparisons, setScoreByHand } = await import('../src/db/ranking.ts');
+  const db = fakeDb();
+  await migrate(db);
+  const a = await createPerson(db, { name: 'Ann', closeness: 5 });
+  const b = await createPerson(db, { name: 'Bo' });
+  const people = [{ id: a, closeness: 5, last_contacted: null }, { id: b, closeness: 0, last_contacted: null }];
+  await setPlacement(db, a, 8, 0);
+  await setPlacement(db, a, 3, 0, 'professional');
+  await setPlacement(db, b, 6, 0, 'professional');
+  assert.equal((await loadScores(db, people)).get(a)!.score, 8);
+  const pro = await loadScores(db, people, new Date(), 'professional');
+  assert.equal(pro.get(a)!.score, 3);
+  assert.equal(pro.get(b)!.score, 6);
+  // Hearts only feed the personal estimate.
+  await removeRanking(db, a, 'professional');
+  assert.equal((await loadScores(db, people, new Date(), 'professional')).get(a)!.placed, false);
+  assert.equal((await loadScores(db, people)).get(a)!.score, 8, 'personal score untouched');
+  // Answers in one rating don't show up in the other, and setting a score by hand only forgets that rating's answers.
+  await recordComparison(db, a, b, 'x', 'professional');
+  await recordComparison(db, b, a, 'x');
+  assert.equal((await listComparisons(db, 'professional')).length, 1);
+  assert.equal((await listComparisons(db)).length, 1);
+  await refitWeb(db, await loadScores(db, people, new Date(), 'professional'), [a, b], 'professional');
+  const after = await loadScores(db, people, new Date(), 'professional');
+  assert.ok(after.get(a)!.score > after.get(b)!.score);
+  assert.equal((await loadScores(db, people)).get(a)!.score, 8, 'professional answers leave personal scores alone');
+  await setScoreByHand(db, a, 9, 0, 'professional');
+  assert.equal((await listComparisons(db, 'professional')).length, 0);
+  assert.equal((await listComparisons(db)).length, 1);
+});
+
+test('upgrading keeps existing scores and answers as the personal rating', async () => {
+  const d = new DatabaseSync(':memory:');
+  const db = fakeDb(d);
+  await migrate(db);
+  const a = await createPerson(db, { name: 'Ann' });
+  const b = await createPerson(db, { name: 'Bo' });
+  d.exec(`DROP TABLE rankings; DROP TABLE comparisons;
+    CREATE TABLE rankings (person_id INTEGER PRIMARY KEY, base REAL NOT NULL, act_at REAL, ranked_at TEXT NOT NULL, prior REAL);
+    CREATE TABLE comparisons (a INTEGER NOT NULL, b INTEGER NOT NULL, result TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (a, b));
+    INSERT INTO rankings VALUES (${a}, 7.5, 2, 't', 7), (${b}, 4, 1, 't', 4);
+    INSERT INTO comparisons VALUES (${a}, ${b}, 'a', 't');
+    PRAGMA user_version = 16;`);
+  await migrate(db);
+  assert.deepEqual((await listRanking(db)).map((r) => r.base).sort(), [4, 7.5]);
+  assert.equal((await listRanking(db, 'professional')).length, 0);
+  const { listComparisons } = await import('../src/db/ranking.ts');
+  assert.deepEqual(await listComparisons(db), [{ a, b, result: 'a' }]);
+  assert.equal((await listComparisons(db, 'professional')).length, 0);
+});

@@ -39,7 +39,7 @@ export function Duplicates() {
 
       {data.pairs.length === 0 ? (
         <Empty>
-          No duplicates found. 🎉 <Link to="/people">Back to People</Link>
+          No duplicates found. 🎉 <Link to="/personal">Back to People</Link>
         </Empty>
       ) : (
         <>

@@ -20,3 +20,12 @@ test('vCard photos: iPhone base64, vCard 4 data URI, URLs; junk ignored', () => 
   assert.equal(vcardPhoto('https://x.example/p.jpg', 'VALUE=uri'), 'https://x.example/p.jpg');
   assert.equal(vcardPhoto('hello world', ''), undefined);
 });
+
+test('which ratings someone has: what you set, else the guess, else personal', async () => {
+  const { effectiveCircle, ratingsOf } = await import('../src/lib/relationship.ts');
+  assert.equal(effectiveCircle(null, ['phone'], false), 'personal');
+  assert.equal(effectiveCircle(null, ['linkedin'], false), 'professional');
+  assert.equal(effectiveCircle('personal', ['linkedin'], true), 'personal');
+  assert.deepEqual(ratingsOf('both'), ['personal', 'professional']);
+  assert.deepEqual(ratingsOf('professional'), ['professional']);
+});

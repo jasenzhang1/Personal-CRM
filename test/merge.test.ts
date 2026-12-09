@@ -87,6 +87,7 @@ test('merging keeps everything and future imports land on the kept person', asyn
   await setTags(db, ig, ['UCLA']);
   await setTags(db, chatPerson, ['ucla', 'Climbing']);
   await setPlacement(db, chatPerson, 8.5, 3);
+  await setPlacement(db, ig, 6, 0, 'professional');
   await logInteraction(db, ig, '2026-11-10', 30);
 
   const pairs = await listDuplicates(db);
@@ -101,6 +102,7 @@ test('merging keeps everything and future imports land on the kept person', asyn
   assert.equal(p.status, 'reviewed');
   assert.deepEqual((await getTags(db, chatPerson)).map((t) => t.toLowerCase()).sort(), ['climbing', 'ucla']);
   assert.equal((await listRanking(db))[0].base, 8.5);
+  assert.deepEqual((await listRanking(db, 'professional')).map((r) => [r.person_id, r.base]), [[chatPerson, 6]], 'professional score moves over too');
   const act = await db.getFirstAsync('SELECT SUM(messages) m, SUM(calls) c FROM interactions WHERE person_id = ?', chatPerson);
   assert.deepEqual([act.m, act.c], [30, 2]);
   assert.equal((await listDuplicates(db)).length, 0);

@@ -1,4 +1,4 @@
-import { createHashRouter, NavLink, Outlet, RouterProvider, ScrollRestoration } from 'react-router';
+import { createHashRouter, Navigate, NavLink, Outlet, RouterProvider, ScrollRestoration } from 'react-router';
 import { useStore } from './lib/store';
 import { cloud, useCloud } from './lib/cloud';
 import { autoContacts, useAutoContacts } from './lib/autoContacts';
@@ -27,7 +27,8 @@ function Layout() {
   const askContacts = auto.status === 'signin';
   const links = [
     { to: '/', label: 'Inbox', icon: '📥', badge: inboxCount },
-    { to: '/people', label: 'People', icon: '👥' },
+    { to: '/personal', label: 'Personal', icon: '👥' },
+    { to: '/professional', label: 'Professional', short: 'Work', icon: '💼' },
     { to: '/timeline', label: 'Timeline', icon: '🗓' },
     { to: '/map', label: 'Map', icon: '🗺' },
     { to: '/rank', label: 'Rank', icon: '🏆' },
@@ -122,9 +123,13 @@ const router = createHashRouter([
     element: <Layout />,
     children: [
       { path: '/', element: <Inbox /> },
-      { path: '/people', element: <People key="people" /> },
+      { path: '/personal', element: <People key="personal" section="personal" /> },
+      { path: '/professional', element: <People key="professional" section="professional" /> },
+      // Old link: People is now split into Personal and Professional.
+      { path: '/people', element: <Navigate to="/personal" replace /> },
       { path: '/archived', element: <People key="archived" archived /> },
-      { path: '/rank', element: <Rank /> },
+      { path: '/rank', element: <Rank key="personal" kind="personal" /> },
+      { path: '/rank/professional', element: <Rank key="professional" kind="professional" /> },
       { path: '/names', element: <Names /> },
       { path: '/duplicates', element: <Duplicates /> },
       { path: '/followers', element: <Followers /> },

@@ -124,7 +124,7 @@ export function Names() {
 
       {rows.length === 0 ? (
         <Empty>
-          Everyone has a proper name. 🎉 <Link to="/people">Back to People</Link>
+          Everyone has a proper name. 🎉 <Link to="/personal">Back to People</Link>
         </Empty>
       ) : (
         <>

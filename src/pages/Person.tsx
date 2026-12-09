@@ -30,10 +30,10 @@ import {
   type SourceRow,
   type StageEvent,
 } from '@/db/people';
-import { CIRCLES, circleInfo, CLOSENESS_LABELS, FOLLOW_UPS, PRIORITIES, SOURCE_LABELS, STAGES, stageInfo, type Circle, type Stage } from '@/lib/constants';
+import { CIRCLES, circleInfo, CLOSENESS_LABELS, FOLLOW_UPS, PRIORITIES, RATINGS, SOURCE_LABELS, STAGES, stageInfo, type Circle, type Rating, type Stage } from '@/lib/constants';
 import { formatBirthday, formatDate, isoDate, isValidBirthday } from '@/lib/dates';
 import { shrinkImage } from '@/lib/image';
-import { inferCircle } from '@/lib/relationship';
+import { effectiveCircle, inferCircle, inRating, ratingsOf } from '@/lib/relationship';
 import { guessCity } from '@/lib/location';
 import { CitySearch } from '@/components/CitySearch';
 import { keepName } from '@/db/names';
@@ -127,14 +127,20 @@ export function PersonPage() {
 
   const tagSuggestions = useQuery(() => allTags(db), []);
   const citySuggestions = useQuery(() => allCities(db), []);
+  // Which ratings they have: Personal, Professional, or both, from the type you set (or the guess).
+  const ratings = ratingsOf(effectiveCircle(form.circle, [...new Set(sources.map((x) => x.source))], !!stage));
   const standing = useQuery(async () => {
     if (id === null || !person) return null;
-    // Rank among everyone, so "#3 of 240" means the same thing here as on the Rank page.
+    // Rank among everyone on that rating's page, so "#3 of 240" means the same thing here as on the Rank page.
     const all = await listPeople(db, { status: ['new', 'backlog', 'reviewed'] });
-    const scores = await loadScores(db, all.some((p) => p.id === id) ? all : [...all, person]);
-    const withScore = [...scores.values()].filter((s) => s.score > 0).length;
-    return { s: scores.get(id)!, withScore, activity: await activitySummary(db, id) };
-  }, [id, person]);
+    const out: { kind: Rating; s: ScoreInfo; withScore: number }[] = [];
+    for (const kind of ratings) {
+      const pool = all.filter((p) => p.id !== id && inRating(effectiveCircle(p.circle, p.sources, !!p.stage), kind));
+      const scores = await loadScores(db, [...pool, person], undefined, kind);
+      out.push({ kind, s: scores.get(id)!, withScore: [...scores.values()].filter((s) => s.score > 0).length });
+    }
+    return { ratings: out, activity: await activitySummary(db, id) };
+  }, [id, person, ratings.join()]);
   const [logMinutes, setLogMinutes] = useState('60');
   const [merging, setMerging] = useState(false);
   const [splitting, setSplitting] = useState(false);
@@ -278,7 +284,7 @@ export function PersonPage() {
     bump();
   };
 
-  if (missing) return <div className="page"><p className="empty">This person no longer exists. <Link to="/people">Back to People</Link></p></div>;
+  if (missing) return <div className="page"><p className="empty">This person no longer exists. <Link to="/personal">Back to People</Link></p></div>;
 
   const b = birthday();
   const days = form.bMonth ? new Date(2000, Number(form.bMonth), 0).getDate() : 31;
@@ -423,19 +429,24 @@ export function PersonPage() {
           {fromIgChatsOnly && <p className="small muted social-hint">They came from your Instagram chats, which don’t include usernames. Tap + to add their Instagram.</p>}
         </div>
         {id !== null && standing && (
-          <div className="score-hero">
-            <span className="score-hero-label">Closeness</span>
-            <EditableScore
-              score={standing.s.score}
-              guess={!standing.s.placed}
-              onSave={async (n) => {
-                await setScoreByHand(db, id, n, standing.s.activity);
-                bump();
-              }}
-            />
-            <Link to={`/rank?person=${id}`} className="score-hero-rank" title={standing.s.placed ? 'Re-rank them' : 'Rank them'}>
-              <ScoreRankText s={standing.s} of={standing.withScore} />
-            </Link>
+          <div className={`score-heroes${standing.ratings.length > 1 ? ' two' : ''}`}>
+            {standing.ratings.map(({ kind, s, withScore }) => (
+              <div key={kind} className="score-hero">
+                <span className="score-hero-label">{RATINGS[kind].score}</span>
+                <EditableScore
+                  score={s.score}
+                  guess={!s.placed}
+                  title={`${RATINGS[kind].label} rating`}
+                  onSave={async (n) => {
+                    await setScoreByHand(db, id, n, s.activity, kind);
+                    bump();
+                  }}
+                />
+                <Link to={`${RATINGS[kind].rankPath}?person=${id}`} className="score-hero-rank" title={s.placed ? 'Re-rank them' : 'Rank them'}>
+                  <ScoreRankText s={s} of={withScore} kind={kind} />
+                </Link>
+              </div>
+            ))}
           </div>
         )}
       </header>
@@ -497,25 +508,28 @@ export function PersonPage() {
 
         <div className="stack">
           {id !== null && standing && (
-            <Card title="Closeness & activity">
-              <div className="row-gap">
-                <Link className="btn secondary small" to={`/rank?person=${id}`}>
-                  {standing.s.placed ? 'Re-rank' : '🏆 Rank them'}
-                </Link>
-              </div>
-              <div className="row-gap">
-                {standing.s.score > 0 && (
-                  <button type="button" className="btn ghost small" onClick={async () => { await setPlacement(db, id, 0, standing.s.activity); bump(); }}>
-                    Not close anymore (set to 0)
-                  </button>
-                )}
-                {standing.s.placed && (
-                  <button type="button" className="btn ghost small" onClick={async () => { await removeRanking(db, id); bump(); }}>
-                    Go back to the activity guess
-                  </button>
-                )}
-              </div>
-              <span className="small muted">{describeScoreInfo(standing.s)}</span>
+            <Card title={standing.ratings.length > 1 ? 'Ratings & activity' : `${RATINGS[standing.ratings[0].kind].score} & activity`}>
+              {standing.ratings.map(({ kind, s }) => (
+                <div key={kind} className="stack rating-block">
+                  {standing.ratings.length > 1 && <strong className="small">{RATINGS[kind].icon} {RATINGS[kind].label}{s.score > 0 ? ` · ${s.score.toFixed(1)}` : ''}</strong>}
+                  <div className="row-gap">
+                    <Link className="btn secondary small" to={`${RATINGS[kind].rankPath}?person=${id}`}>
+                      {s.placed ? 'Re-rank' : '🏆 Rank them'}
+                    </Link>
+                    {s.score > 0 && (
+                      <button type="button" className="btn ghost small" onClick={async () => { await setPlacement(db, id, 0, s.activity, kind); bump(); }}>
+                        {RATINGS[kind].zeroButton}
+                      </button>
+                    )}
+                    {s.placed && (
+                      <button type="button" className="btn ghost small" onClick={async () => { await removeRanking(db, id, kind); bump(); }}>
+                        Go back to the activity guess
+                      </button>
+                    )}
+                  </div>
+                  <span className="small muted">{describeScoreInfo(s)}</span>
+                </div>
+              ))}
               <ActivityLine a={standing.activity} />
               <Field label="Log a call or hangout">
                 <div className="row-gap log-row">
@@ -549,9 +563,20 @@ export function PersonPage() {
                 label="Personal or professional"
                 options={CIRCLES.map((c) => ({ key: c.key as string, label: c.label, color: c.color }))}
                 value={form.circle}
-                onChange={(v) => set('circle', form.circle === v ? null : (v as Circle))}
+                onChange={async (v) => {
+                  const c = form.circle === v ? null : (v as Circle);
+                  set('circle', c);
+                  // Saved straight away, so the right rating(s) show at the top and they move to the right page.
+                  if (id !== null) {
+                    await updatePerson(db, id, { circle: c });
+                    bump();
+                  }
+                }}
               />
             </Field>
+            <span className="small muted">
+              On your {ratings.map((r) => RATINGS[r].label).join(' and ')} {ratings.length > 1 ? 'pages, with a rating on each' : 'page'}.
+            </span>
             <Field label="Tags">
               <TagInput value={form.tags} onChange={(t) => set('tags', t)} suggestions={(tagSuggestions ?? []).map((t) => t.tag)} />
             </Field>
@@ -758,8 +783,8 @@ function ActivityLine({ a }: { a: import('@/db/ranking').ActivitySummary }) {
   );
 }
 
-function ScoreRankText({ s, of }: { s: ScoreInfo; of: number }) {
-  if (s.score <= 0) return <span className="small">{s.placed ? 'Not close right now' : 'No score yet'}</span>;
+function ScoreRankText({ s, of, kind }: { s: ScoreInfo; of: number; kind: Rating }) {
+  if (s.score <= 0) return <span className="small">{s.placed ? RATINGS[kind].zeroState : 'No score yet'}</span>;
   return <span className="small">#{s.rank} of {of}{s.placed ? '' : ' · guessed'}</span>;
 }
 

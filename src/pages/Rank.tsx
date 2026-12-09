@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, NavLink, useNavigate, useSearchParams } from 'react-router';
 import { Avatar, EditableScore, Empty, PageHead, Pager } from '@/components/ui';
 import { listPeople, type PersonListRow } from '@/db/people';
 import { listComparisons, loadScores, recordComparison, refitWeb, setPlacement, setScoreByHand } from '@/db/ranking';
@@ -15,6 +15,8 @@ import {
   type WebCandidate,
 } from '@/lib/ranking';
 import { useQuery, useStore } from '@/lib/store';
+import { RATINGS, type Rating } from '@/lib/constants';
+import { effectiveCircle, inRating } from '@/lib/relationship';
 
 type Pool = { people: Map<number, PersonListRow>; scores: Map<number, ScoreInfo> };
 
@@ -73,8 +75,9 @@ function loopThrough(comps: Comparison[], cycle: number[]): number[] | null {
 
 const firstName = (p?: PersonListRow) => p?.name.split(' ')[0] ?? '?';
 
-export function Rank() {
+export function Rank({ kind = 'personal' }: { kind?: Rating }) {
   const { db, bump } = useStore();
+  const R = RATINGS[kind];
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [mode, setMode] = useState<Mode>({ kind: 'overview' });
@@ -83,19 +86,20 @@ export function Rank() {
   const busy = useRef(false);
 
   const data = useQuery(async (): Promise<Pool> => {
-    const people = await listPeople(db, { status: ['new', 'backlog', 'reviewed'] });
-    const scores = await loadScores(db, people);
+    // Only people on this rating's page (Personal, Professional, or both).
+    const people = (await listPeople(db, { status: ['new', 'backlog', 'reviewed'] })).filter((p) => inRating(effectiveCircle(p.circle, p.sources, !!p.stage), kind));
+    const scores = await loadScores(db, people, undefined, kind);
     return { people: new Map(people.map((p) => [p.id, p])), scores };
   });
-  const webSize = useQuery(() => db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM comparisons'));
+  const webSize = useQuery(() => db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM comparisons WHERE kind = ?', kind));
 
   /** Refit scores from all answers and update the in-memory pool so the next question sees them. */
   const refit = async (pool: Pool, touched: number[]): Promise<Pool> => {
-    const rows = await refitWeb(db, pool.scores, touched);
+    const rows = await refitWeb(db, pool.scores, touched, kind);
     const scores = new Map(pool.scores);
     for (const [id, row] of rows) {
       const prev = scores.get(id);
-      scores.set(id, scoreInfo({ row, hearts: pool.people.get(id)?.closeness ?? 0, activity: prev?.activity ?? 0 }));
+      scores.set(id, scoreInfo({ row, hearts: kind === 'personal' ? (pool.people.get(id)?.closeness ?? 0) : 0, activity: prev?.activity ?? 0 }));
     }
     assignRanks(scores);
     return { ...pool, scores };
@@ -103,7 +107,7 @@ export function Rank() {
 
   /** You typed a score yourself on one of the lists. */
   const saveScore = async (id: number, score: number) => {
-    await setScoreByHand(db, id, score, data?.scores.get(id)?.activity ?? 0);
+    await setScoreByHand(db, id, score, data?.scores.get(id)?.activity ?? 0, kind);
     bump();
   };
 
@@ -128,7 +132,7 @@ export function Rank() {
   };
 
   const start = async (pool: Pool, focusId?: number) => {
-    const comps = await listComparisons(db);
+    const comps = await listComparisons(db, kind);
     const n = comps.filter((c) => c.a === focusId || c.b === focusId).length;
     advance({ pool, comps, answered: 0, recent: [], focus: focusId !== undefined ? { id: focusId, asked: 0, total: n ? 5 : 7 } : undefined });
   };
@@ -144,7 +148,7 @@ export function Rank() {
     busy.current = true;
     try {
       const [x, y] = st.pair;
-      const c = await recordComparison(db, x, y, outcome === 'left' ? 'x' : outcome === 'right' ? 'y' : 'tie');
+      const c = await recordComparison(db, x, y, outcome === 'left' ? 'x' : outcome === 'right' ? 'y' : 'tie', kind);
       const comps = replaceComp(st.comps, c);
       const pool = await refit(st.pool, [x, y]);
       const last = moved(st.pool, pool, [x, y]);
@@ -179,7 +183,7 @@ export function Rank() {
       let comps = st.comps;
       const touched = new Set<number>();
       const save = async (x: number, y: number, outcome: 'x' | 'tie') => {
-        comps = replaceComp(comps, await recordComparison(db, x, y, outcome));
+        comps = replaceComp(comps, await recordComparison(db, x, y, outcome, kind));
         touched.add(x).add(y);
       };
       if (how === 'tie') for (const [x, y] of cyclePairs(st.loop)) await save(x, y, 'tie');
@@ -194,12 +198,12 @@ export function Rank() {
 
   const notClose = async (st: Play, id: number) => {
     const prev = st.pool.scores.get(id);
-    await setPlacement(db, id, 0, prev?.activity ?? 0);
+    await setPlacement(db, id, 0, prev?.activity ?? 0, kind);
     const scores = new Map(st.pool.scores);
     if (prev) scores.set(id, { ...prev, score: 0, placed: true, drift: 0, drifting: false, growing: false });
     assignRanks(scores);
     const comps = st.comps.filter((c) => c.a !== id && c.b !== id);
-    const text = `${st.pool.people.get(id)?.name} → 0 (not close).`;
+    const text = `${st.pool.people.get(id)?.name} → 0 (${R.zeroDone}).`;
     if (st.focus?.id === id) return toOverview(text);
     advance({ ...st, pool: { ...st.pool, scores }, comps, pair: undefined, recheck: undefined, last: text });
   };
@@ -256,15 +260,15 @@ export function Rank() {
           {back}
           <section className="card pad stack loop-card">
             <h1>Your answers go in a circle</h1>
-            <p className="muted">Even after double-checking, these can’t all be true at once. Which one is wrong? Or, if they really are about as close as each other, say so.</p>
+            <p className="muted">Even after double-checking, these can’t all be true at once. Which one is wrong? Or, if they really are about the same, say so.</p>
             <ol className="list">
               {cyclePairs(loop).map(([p, q]) => (
                 <li key={pairKey(p, q)} className="person-row">
                   <span className="grow">
-                    Closer to <strong>{name(p)}</strong> than <strong>{name(q)}</strong>
+                    {kind === 'personal' ? 'Closer to' : 'More important professionally:'} <strong>{name(p)}</strong> {kind === 'personal' ? 'than' : 'over'} <strong>{name(q)}</strong>
                   </span>
                   <button type="button" className="btn secondary small" onClick={() => settleLoop(st, { flip: [p, q] })}>
-                    Wrong: {firstName(st.pool.people.get(q))} is closer
+                    Wrong: {firstName(st.pool.people.get(q))} {kind === 'personal' ? 'is closer' : 'matters more'}
                   </button>
                 </li>
               ))}
@@ -298,7 +302,7 @@ export function Rank() {
       <div className="page rank-page">
         {back}
         <Matchup
-          question={st.recheck ? 'Just to check: who are you closer to?' : 'Who are you closer to these days?'}
+          question={st.recheck ? R.recheck : R.question}
           hint={hint}
           note={earlierWl ? <>Earlier you said <strong>{name(earlierWl[0])}</strong>.</> : earlier ? <>Earlier you said they’re about the same.</> : undefined}
           a={a}
@@ -313,7 +317,7 @@ export function Rank() {
           </button>
           {[a, b].map((p) => (
             <button key={p.id} type="button" className="btn ghost small" onClick={() => notClose(st, p.id)}>
-              Not close to {firstName(p)} anymore
+              {R.zero(firstName(p))}
             </button>
           ))}
         </div>
@@ -332,9 +336,14 @@ export function Rank() {
   return (
     <div className="page rank-page">
       <PageHead
-        title="Rank"
-        sub="Everyone gets one closeness score from 0 to 10. It starts as a guess from how much you talk. Comparing people sets it, and it keeps moving as you talk more or less."
+        title={`Rank · ${R.label}`}
+        sub={
+          kind === 'personal'
+            ? 'Everyone on your Personal page gets a closeness score from 0 to 10. It starts as a guess from how much you talk. Comparing people sets it, and it keeps moving as you talk more or less.'
+            : 'Everyone on your Professional page gets a separate professional score from 0 to 10: how much they matter to your work and career. It starts as a guess from how much you talk. Comparing people sets it.'
+        }
       />
+      <RatingTabs kind={kind} />
 
       {mode.notice && <p className="notice" role="status">🎉 {mode.notice}</p>}
 
@@ -342,11 +351,11 @@ export function Rank() {
         <section className="card pad stack">
           <h2 className="card-title">▶ Play</h2>
           <p className="muted small">
-            Answer “who are you closer to?” for pairs drawn from everyone, mixed up every time. Each answer connects two people in a web, and every score is fitted to
+            Answer “{R.question}” for pairs drawn from everyone on your {R.label} page, mixed up every time. Each answer connects two people in a web, and every score is fitted to
             all your answers at once. If answers go in a circle (A over B over C over A), it asks again so you can untangle it. Stop whenever you like.
           </p>
           <button type="button" className="btn primary" disabled={!canPlay} onClick={() => start(data)}>
-            {canPlay ? 'Play' : 'Import chats or contacts first'}
+            {canPlay ? 'Play' : kind === 'personal' ? 'Import chats or contacts first' : 'Mark a few people Professional first'}
           </button>
           <p className="muted small">
             {(webSize?.n ?? 0).toLocaleString()} answers so far · {placedCount} people compared · {everyone.length - placedCount} still guessed from activity
@@ -382,10 +391,17 @@ export function Rank() {
       )}
 
       {everyone.length === 0 ? (
-        <Empty>No scores yet. Import your Instagram, Facebook or Discord messages, or search for someone above to rank them.</Empty>
+        <Empty>
+          No {R.label.toLowerCase()} scores yet.{' '}
+          {kind === 'personal'
+            ? 'Import your Instagram, Facebook or Discord messages, or search for someone above to rank them.'
+            : 'Mark people as Professional (or Both) on their page, or import LinkedIn, then search for someone above to rank them.'}
+        </Empty>
       ) : (
         <section>
-          <h2 className="section-title">Everyone, closest first · {everyone.length}</h2>
+          <h2 className="section-title">
+            {kind === 'personal' ? 'Everyone, closest first' : 'Everyone, most important first'} · {everyone.length}
+          </h2>
           <ol className="list card rank-list">
             {everyone.slice(pg * LIST_PAGE, (pg + 1) * LIST_PAGE).map(({ p, s }) => (
               <li key={p.id} className="person-row">
@@ -408,6 +424,19 @@ export function Rank() {
           <Pager page={pg} pageSize={LIST_PAGE} count={everyone.length} onChange={setListPage} />
         </section>
       )}
+    </div>
+  );
+}
+
+/** Switch between the personal and professional ratings. */
+export function RatingTabs({ kind, to = (r) => RATINGS[r].rankPath }: { kind: Rating; to?: (r: Rating) => string }) {
+  return (
+    <div className="rating-tabs" role="tablist" aria-label="Which rating">
+      {(['personal', 'professional'] as const).map((r) => (
+        <NavLink key={r} to={to(r)} end role="tab" aria-selected={r === kind} className={`rating-tab${r === kind ? ' active' : ''}`}>
+          {RATINGS[r].icon} {RATINGS[r].label}
+        </NavLink>
+      ))}
     </div>
   );
 }

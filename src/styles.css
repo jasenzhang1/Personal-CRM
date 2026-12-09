@@ -812,6 +812,9 @@ kbd { font: inherit; font-size: 0.85em; padding: 1px 5px; border: 1px solid var(
   .person-page .social-menu { left: auto; right: 0; }
   /* Score sits in the header's top right corner, next to their photo. */
   .person-page .score-hero { position: absolute; top: 8px; right: 0; }
+  /* Personal and professional: one in each top corner. */
+  .person-page .score-heroes { display: contents; }
+  .person-page .score-heroes.two .score-hero:first-child { right: auto; left: 0; }
   .person-page .score-hero .score { min-width: 68px; padding: 8px 10px; }
   .person-page .score-hero .score-num { font-size: 28px; }
   .person-page .score-hero .score-input { width: 68px; font-size: 22px; }
@@ -934,3 +937,10 @@ kbd { font: inherit; font-size: 0.85em; padding: 1px 5px; border: 1px solid var(
   .bday-faces .avatar + .avatar { margin-left: -8px; }
   .bday-faces .avatar { box-shadow: 0 0 0 1.5px var(--surface); }
 }
+
+/* Personal / Professional switch (Rank, and the two people pages) */
+.rating-tabs { display: flex; width: fit-content; gap: 4px; padding: 4px; margin-bottom: 16px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; }
+.rating-tab { padding: 6px 14px; border-radius: 999px; color: var(--muted); font-weight: 600; font-size: 14px; text-decoration: none; }
+.rating-tab:hover { color: var(--text); }
+.rating-tab.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.score-heroes { flex: none; display: flex; gap: 16px; align-self: flex-start; }

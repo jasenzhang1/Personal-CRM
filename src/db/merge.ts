@@ -90,16 +90,18 @@ export async function mergePeople(db: SQLiteDatabase, keepId: number, dropId: nu
          messages = messages + excluded.messages, calls = calls + excluded.calls, call_seconds = call_seconds + excluded.call_seconds`,
       keepId, dropId,
     );
-    // Keep whichever ranking you set more recently.
-    const rk = await db.getFirstAsync<{ ranked_at: string }>('SELECT ranked_at FROM rankings WHERE person_id = ?', keepId);
-    const rd = await db.getFirstAsync<{ ranked_at: string }>('SELECT ranked_at FROM rankings WHERE person_id = ?', dropId);
-    if (rd && (!rk || rd.ranked_at > rk.ranked_at)) {
-      await db.runAsync('DELETE FROM rankings WHERE person_id = ?', keepId);
-      await db.runAsync('UPDATE rankings SET person_id = ? WHERE person_id = ?', keepId, dropId);
+    // In each rating (personal, professional), keep whichever score you set more recently.
+    for (const kind of ['personal', 'professional']) {
+      const rk = await db.getFirstAsync<{ ranked_at: string }>('SELECT ranked_at FROM rankings WHERE person_id = ? AND kind = ?', keepId, kind);
+      const rd = await db.getFirstAsync<{ ranked_at: string }>('SELECT ranked_at FROM rankings WHERE person_id = ? AND kind = ?', dropId, kind);
+      if (rd && (!rk || rd.ranked_at > rk.ranked_at)) {
+        await db.runAsync('DELETE FROM rankings WHERE person_id = ? AND kind = ?', keepId, kind);
+        await db.runAsync('UPDATE rankings SET person_id = ? WHERE person_id = ? AND kind = ?', keepId, dropId, kind);
+      }
     }
     for (const t of ['person_tags', 'interactions', 'rankings']) await db.runAsync(`DELETE FROM ${t} WHERE person_id = ?`, dropId);
     // Comparisons move over (re-keyed so a < b); where both had answered the same third person, the kept one's answer stays.
-    const comps = await db.getAllAsync<{ a: number; b: number; result: string; at: string }>('SELECT * FROM comparisons WHERE a = ? OR b = ?', dropId, dropId);
+    const comps = await db.getAllAsync<{ a: number; b: number; kind: string; result: string; at: string }>('SELECT * FROM comparisons WHERE a = ? OR b = ?', dropId, dropId);
     await db.runAsync('DELETE FROM comparisons WHERE a = ? OR b = ?', dropId, dropId);
     for (const c of comps) {
       const other = c.a === dropId ? c.b : c.a;
@@ -107,7 +109,7 @@ export async function mergePeople(db: SQLiteDatabase, keepId: number, dropId: nu
       const dropWon = c.result === 'tie' ? null : (c.result === 'a') === (c.a === dropId);
       const [a, b] = keepId < other ? [keepId, other] : [other, keepId];
       const result = dropWon === null ? 'tie' : dropWon === (a === keepId) ? 'a' : 'b';
-      await db.runAsync('INSERT OR IGNORE INTO comparisons (a, b, result, at) VALUES (?, ?, ?, ?)', a, b, result, c.at);
+      await db.runAsync('INSERT OR IGNORE INTO comparisons (a, b, kind, result, at) VALUES (?, ?, ?, ?, ?)', a, b, c.kind, result, c.at);
     }
     await db.runAsync('DELETE FROM not_duplicates WHERE a = ? OR b = ?', dropId, dropId);
     await db.runAsync('DELETE FROM people WHERE id = ?', dropId);

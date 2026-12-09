@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from './types';
 
-const SCHEMA_VERSION = 16;
+const SCHEMA_VERSION = 17;
 
 /** Runs once when the database opens. Uses PRAGMA user_version for migrations. */
 export async function migrate(db: SQLiteDatabase): Promise<void> {
@@ -242,6 +242,38 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
     await db.execAsync(`
       UPDATE rankings SET base = 0.1
       WHERE base < 0.1 AND person_id IN (SELECT a FROM comparisons UNION SELECT b FROM comparisons);
+    `);
+  }
+
+  if (current < 17) {
+    // Separate personal and professional ratings: scores and answers are kept per rating.
+    // Everything so far was about closeness, so it becomes the personal rating.
+    await db.execAsync(`
+      CREATE TABLE rankings_v17 (
+        person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL DEFAULT 'personal',  -- personal | professional
+        base REAL NOT NULL,
+        act_at REAL,
+        ranked_at TEXT NOT NULL,
+        prior REAL,
+        PRIMARY KEY (person_id, kind)
+      );
+      INSERT INTO rankings_v17 (person_id, kind, base, act_at, ranked_at, prior)
+        SELECT person_id, 'personal', base, act_at, ranked_at, prior FROM rankings;
+      DROP TABLE rankings;
+      ALTER TABLE rankings_v17 RENAME TO rankings;
+      CREATE TABLE comparisons_v17 (
+        a INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+        b INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL DEFAULT 'personal',  -- which rating the answer is for
+        result TEXT NOT NULL,
+        at TEXT NOT NULL,
+        PRIMARY KEY (a, b, kind)
+      );
+      INSERT INTO comparisons_v17 (a, b, kind, result, at) SELECT a, b, 'personal', result, at FROM comparisons;
+      DROP TABLE comparisons;
+      ALTER TABLE comparisons_v17 RENAME TO comparisons;
+      CREATE INDEX IF NOT EXISTS comparisons_b ON comparisons(b);
     `);
   }
 

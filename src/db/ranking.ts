@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from './types';
 import { isoDate } from '@/lib/dates';
+import type { Rating } from '@/lib/constants';
 import {
   activityScore,
   assignRanks,
@@ -15,52 +16,56 @@ import {
 
 const now = () => new Date().toISOString();
 
-export function listRanking(db: SQLiteDatabase) {
-  return db.getAllAsync<RankedRow>('SELECT * FROM rankings');
+/** Every placed score in one rating (personal by default). */
+export function listRanking(db: SQLiteDatabase, kind: Rating = 'personal') {
+  return db.getAllAsync<RankedRow>('SELECT person_id, base, act_at, ranked_at FROM rankings WHERE kind = ?', kind);
 }
 
 /**
  * Set someone's score directly, with their activity right now. 0 ("not close anymore") also
  * forgets their comparisons, so old answers don't lift them back up.
  */
-export async function setPlacement(db: SQLiteDatabase, personId: number, score: number, activity: number) {
+export async function setPlacement(db: SQLiteDatabase, personId: number, score: number, activity: number, kind: Rating = 'personal') {
   await db.runAsync(
-    `INSERT INTO rankings (person_id, base, act_at, ranked_at, prior) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT (person_id) DO UPDATE SET base = excluded.base, act_at = excluded.act_at, ranked_at = excluded.ranked_at, prior = excluded.prior`,
-    personId, score, activity, now(), score,
+    `INSERT INTO rankings (person_id, kind, base, act_at, ranked_at, prior) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (person_id, kind) DO UPDATE SET base = excluded.base, act_at = excluded.act_at, ranked_at = excluded.ranked_at, prior = excluded.prior`,
+    personId, kind, score, activity, now(), score,
   );
-  if (score === 0) await db.runAsync('DELETE FROM comparisons WHERE a = ? OR b = ?', personId, personId);
+  if (score === 0) await forgetComparisons(db, personId, kind);
 }
+
+const forgetComparisons = (db: SQLiteDatabase, personId: number, kind: Rating) =>
+  db.runAsync('DELETE FROM comparisons WHERE (a = ? OR b = ?) AND kind = ?', personId, personId, kind);
 
 /**
  * You typed their score yourself. It sticks exactly as typed: their old comparisons are
  * forgotten (otherwise the next refit would pull them back), and it drifts with activity from now.
  */
-export async function setScoreByHand(db: SQLiteDatabase, personId: number, score: number, activity: number) {
+export async function setScoreByHand(db: SQLiteDatabase, personId: number, score: number, activity: number, kind: Rating = 'personal') {
   const s = Math.round(Math.max(0, Math.min(10, score)) * 100) / 100;
-  await db.runAsync('DELETE FROM comparisons WHERE a = ? OR b = ?', personId, personId);
-  await setPlacement(db, personId, s, activity);
+  await forgetComparisons(db, personId, kind);
+  await setPlacement(db, personId, s, activity, kind);
 }
 
 /** Forget a placement and their comparisons: they go back to an estimate from activity. */
-export async function removeRanking(db: SQLiteDatabase, personId: number) {
-  await db.runAsync('DELETE FROM rankings WHERE person_id = ?', personId);
-  await db.runAsync('DELETE FROM comparisons WHERE a = ? OR b = ?', personId, personId);
+export async function removeRanking(db: SQLiteDatabase, personId: number, kind: Rating = 'personal') {
+  await db.runAsync('DELETE FROM rankings WHERE person_id = ? AND kind = ?', personId, kind);
+  await forgetComparisons(db, personId, kind);
 }
 
 /* ---------------- the comparison web ---------------- */
 
-export function listComparisons(db: SQLiteDatabase) {
-  return db.getAllAsync<Comparison>('SELECT a, b, result FROM comparisons');
+export function listComparisons(db: SQLiteDatabase, kind: Rating = 'personal') {
+  return db.getAllAsync<Comparison>('SELECT a, b, result FROM comparisons WHERE kind = ?', kind);
 }
 
 /** Save one answer (from x's point of view). Answering the same pair again replaces the old answer. */
-export async function recordComparison(db: SQLiteDatabase, x: number, y: number, outcome: 'x' | 'y' | 'tie'): Promise<Comparison> {
+export async function recordComparison(db: SQLiteDatabase, x: number, y: number, outcome: 'x' | 'y' | 'tie', kind: Rating = 'personal'): Promise<Comparison> {
   const c = normalizeComparison(x, y, outcome);
   await db.runAsync(
-    `INSERT INTO comparisons (a, b, result, at) VALUES (?, ?, ?, ?)
-     ON CONFLICT (a, b) DO UPDATE SET result = excluded.result, at = excluded.at`,
-    c.a, c.b, c.result, now(),
+    `INSERT INTO comparisons (a, b, kind, result, at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (a, b, kind) DO UPDATE SET result = excluded.result, at = excluded.at`,
+    c.a, c.b, kind, c.result, now(),
   );
   return c;
 }
@@ -72,9 +77,9 @@ export async function recordComparison(db: SQLiteDatabase, x: number, y: number,
  * the people in the answer just given: their activity is re-measured from now, like a fresh
  * placement (their score itself doesn't jump). Returns the saved rows.
  */
-export async function refitWeb(db: SQLiteDatabase, scores: Map<number, ScoreInfo>, touched: number[]): Promise<Map<number, RankedRow>> {
-  const comparisons = await listComparisons(db);
-  const rows = new Map((await db.getAllAsync<RankedRow & { prior: number | null }>('SELECT * FROM rankings')).map((r) => [r.person_id, r]));
+export async function refitWeb(db: SQLiteDatabase, scores: Map<number, ScoreInfo>, touched: number[], kind: Rating = 'personal'): Promise<Map<number, RankedRow>> {
+  const comparisons = await listComparisons(db, kind);
+  const rows = new Map((await listRanking(db, kind)).map((r) => [r.person_id, r]));
   const start = new Map<number, number>();
   const answers = new Map<number, number>();
   for (const c of comparisons)
@@ -96,9 +101,9 @@ export async function refitWeb(db: SQLiteDatabase, scores: Map<number, ScoreInfo
       const row: RankedRow = { person_id: id, base, act_at: fresh ? activity : r.act_at, ranked_at: fresh ? t : r.ranked_at };
       if (r && !fresh && Math.abs(r.base - base) < 0.005) continue;
       await db.runAsync(
-        `INSERT INTO rankings (person_id, base, act_at, ranked_at, prior) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (person_id) DO UPDATE SET base = excluded.base, act_at = excluded.act_at, ranked_at = excluded.ranked_at`,
-        id, base, row.act_at, row.ranked_at, start.get(id)!,
+        `INSERT INTO rankings (person_id, kind, base, act_at, ranked_at, prior) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (person_id, kind) DO UPDATE SET base = excluded.base, act_at = excluded.act_at, ranked_at = excluded.ranked_at`,
+        id, kind, base, row.act_at, row.ranked_at, start.get(id)!,
       );
       out.set(id, row);
     }
@@ -199,15 +204,17 @@ export async function replaceInteractions(db: SQLiteDatabase, source: string, pe
 }
 
 /**
- * Score for everyone in `people`, with `rank` set among all of them. Pass everyone (not a filtered
- * list) when the rank number matters.
+ * Score for everyone in `people` in one rating (personal by default), with `rank` set among all
+ * of them. Pass everyone in that rating (not a filtered list) when the rank number matters.
+ * Hearts (closeness) only feed the personal estimate.
  */
 export async function loadScores(
   db: SQLiteDatabase,
   people: { id: number; closeness: number; last_contacted: string | null }[],
   today = new Date(),
+  kind: Rating = 'personal',
 ): Promise<Map<number, ScoreInfo>> {
-  const rows = new Map((await listRanking(db)).map((r) => [r.person_id, r]));
+  const rows = new Map((await listRanking(db, kind)).map((r) => [r.person_id, r]));
   const activity = await activityByPerson(db);
   const out = new Map<number, ScoreInfo>();
   for (const p of people) {
@@ -216,9 +223,9 @@ export async function loadScores(
     // Placements carried over from before activity was tracked start drifting from today.
     if (row && row.act_at === null) {
       row.act_at = act;
-      await db.runAsync('UPDATE rankings SET act_at = ? WHERE person_id = ?', act, p.id);
+      await db.runAsync('UPDATE rankings SET act_at = ? WHERE person_id = ? AND kind = ?', act, p.id, kind);
     }
-    out.set(p.id, scoreInfo({ row, hearts: p.closeness, activity: act }));
+    out.set(p.id, scoreInfo({ row, hearts: kind === 'personal' ? p.closeness : 0, activity: act }));
   }
   assignRanks(out);
   return out;

@@ -265,7 +265,7 @@ export function PhotoRound() {
           {done
             ? `All done: ${done} ${done === 1 ? 'picture' : 'pictures'} updated. See you next month!`
             : `Nothing to do. Everyone with an Instagram or LinkedIn link has a photo checked in the last ${PHOTO_ROUND_DAYS} days.`}{' '}
-          <Link to="/people">Back to People</Link>
+          <Link to="/personal">Back to People</Link>
         </Empty>
       ) : (
         <section className="card pad round-card">
