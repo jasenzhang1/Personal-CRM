@@ -30,7 +30,7 @@ import {
   type SourceRow,
   type StageEvent,
 } from '@/db/people';
-import { CIRCLES, circleInfo, CLOSENESS_LABELS, FOLLOW_UPS, PRIORITIES, RATINGS, SOURCE_LABELS, STAGES, stageInfo, type Circle, type Rating, type Stage } from '@/lib/constants';
+import { CIRCLES, CLOSENESS_LABELS, FOLLOW_UPS, PRIORITIES, RATINGS, SOURCE_LABELS, STAGES, stageInfo, type Circle, type Rating, type Stage } from '@/lib/constants';
 import { formatBirthday, formatDate, isoDate, isValidBirthday } from '@/lib/dates';
 import { shrinkImage } from '@/lib/image';
 import { effectiveCircle, inferCircle, inRating, ratingsOf } from '@/lib/relationship';
@@ -558,13 +558,15 @@ export function PersonPage() {
             </Card>
           )}
           <Card title="Type & tags">
-            <Field label={form.circle || !guess ? 'Personal or professional?' : `Personal or professional? · guessed ${circleInfo(guess)!.label}`}>
+            {/* Not set yet: shows the best guess as if chosen (no "guessed" label); tap another to change it. */}
+            <Field label="Personal or professional?">
               <Chips
                 label="Personal or professional"
                 options={CIRCLES.map((c) => ({ key: c.key as string, label: c.label, color: c.color }))}
-                value={form.circle}
+                value={form.circle ?? guess ?? 'personal'}
                 onChange={async (v) => {
-                  const c = form.circle === v ? null : (v as Circle);
+                  if (!v || v === (form.circle ?? guess ?? 'personal')) return;
+                  const c = v as Circle;
                   set('circle', c);
                   // Saved straight away, so the right rating(s) show at the top and they move to the right page.
                   if (id !== null) {
