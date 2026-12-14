@@ -411,3 +411,40 @@ test('splitting off a wrongly merged Instagram makes it its own person again', a
   assert.equal(await where('https://www.linkedin.com/in/someone'), person);
   assert.equal(((await db.getFirstAsync("SELECT COUNT(*) AS n FROM interactions WHERE person_id = ?", n2)) as any).n, 1);
 });
+
+test('merging a LinkedIn with an Instagram makes them Both, even when one type was set by hand', async () => {
+  const db = fakeDb();
+  await migrate(db);
+  const src = (id: number, source: string, ext: string) =>
+    db.runAsync('INSERT INTO sources (person_id, source, external_id, first_seen) VALUES (?, ?, ?, ?)', id, source, ext, '2026-01-01');
+  const circleOf = async (id: number) => (await db.getFirstAsync('SELECT circle FROM people WHERE id = ?', id)).circle;
+
+  // Set by hand as professional, merged with an Instagram account: Both.
+  const li = await createPerson(db, { name: 'Kai Ng', circle: 'professional' });
+  await src(li, 'linkedin', 'kai-ng');
+  const ig = await createPerson(db, { name: 'kai.ng' });
+  await src(ig, 'instagram', 'kai.ng');
+  await mergePeople(db, li, ig);
+  assert.equal(await circleOf(li), 'both');
+
+  // Both set by hand, different: Both.
+  const a = await createPerson(db, { name: 'Ana Ruiz', circle: 'personal' });
+  const b = await createPerson(db, { name: 'Ana Ruiz', circle: 'professional' });
+  await mergePeople(db, a, b);
+  assert.equal(await circleOf(a), 'both');
+
+  // Same type stays; a plain phone contact doesn't change it.
+  const c = await createPerson(db, { name: 'Bo Li', circle: 'personal' });
+  const d = await createPerson(db, { name: 'Bo Li' });
+  await src(d, 'phone', 'bo');
+  await mergePeople(db, c, d);
+  assert.equal(await circleOf(c), 'personal');
+
+  // Neither set: stays unset, and the combined accounts guess Both.
+  const e = await createPerson(db, { name: 'Cy Wu' });
+  await src(e, 'linkedin', 'cy-wu');
+  const f = await createPerson(db, { name: 'cy.wu' });
+  await src(f, 'instagram', 'cy.wu');
+  await mergePeople(db, e, f);
+  assert.equal(await circleOf(e), null);
+});

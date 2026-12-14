@@ -29,3 +29,12 @@ test('which ratings someone has: what you set, else the guess, else personal', a
   assert.deepEqual(ratingsOf('both'), ['personal', 'professional']);
   assert.deepEqual(ratingsOf('professional'), ['professional']);
 });
+
+test('combineCircles: personal + professional = both; unknown takes the other', async () => {
+  const { combineCircles } = await import('../src/lib/relationship.ts');
+  assert.equal(combineCircles('personal', 'professional'), 'both');
+  assert.equal(combineCircles('both', 'personal'), 'both');
+  assert.equal(combineCircles('personal', 'personal'), 'personal');
+  assert.equal(combineCircles(null, 'professional'), 'professional');
+  assert.equal(combineCircles(null, null), null);
+});

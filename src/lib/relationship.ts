@@ -26,3 +26,13 @@ export const inRating = (circle: Circle, rating: Rating) => circle === rating ||
 
 /** The ratings someone of this type has, personal first. */
 export const ratingsOf = (circle: Circle): Rating[] => (['personal', 'professional'] as const).filter((r) => inRating(circle, r));
+
+/**
+ * Type of two records merged into one person: the same type stays, a personal one with a
+ * professional one (say Instagram + LinkedIn) becomes Both. Unknown takes the other's.
+ */
+export function combineCircles(a: Circle | null, b: Circle | null): Circle | null {
+  if (!a) return b;
+  if (!b) return a;
+  return a === b ? a : 'both';
+}

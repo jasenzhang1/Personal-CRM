@@ -2,6 +2,7 @@ import type { SQLiteDatabase } from './types';
 import type { Person } from './people';
 import { findDuplicates, nameKey, nameOptions, pairKey, type DupPair, type DupPerson } from '@/lib/duplicates';
 import { looksStandard } from '@/lib/names';
+import { combineCircles, inferCircle } from '@/lib/relationship';
 
 /** Possible duplicate pairs, minus the ones you said aren't the same person. */
 export async function listDuplicates(db: SQLiteDatabase): Promise<DupPair[]> {
@@ -37,7 +38,7 @@ export async function richness(db: SQLiteDatabase, p: Person) {
   return fields * 2 + (p.status === 'reviewed' ? 3 : 0) + (looksStandard(p.name) ? 2 : 0) + (extra?.n ?? 0);
 }
 
-const FILL: (keyof Person)[] = ['nickname', 'phone', 'email', 'birthday', 'photo', 'company', 'title', 'city', 'how_met', 'met_on', 'circle', 'stage', 'priority', 'deal_value', 'next_step', 'next_step_on'];
+const FILL: (keyof Person)[] = ['nickname', 'phone', 'email', 'birthday', 'photo', 'company', 'title', 'city', 'how_met', 'met_on', 'stage', 'priority', 'deal_value', 'next_step', 'next_step_on'];
 const STATUS_RANK: Record<string, number> = { archived: 0, new: 1, backlog: 2, reviewed: 3 };
 
 /**
@@ -57,6 +58,13 @@ export async function mergePeople(db: SQLiteDatabase, keepId: number, dropId: nu
   const dn = drop.notes?.trim();
   if (kn && dn && kn !== dn) patch.notes = `${kn}\n\n${dn}`;
   else if (!kn && dn) patch.notes = dn;
+  // Type: a personal record merged with a professional one (Instagram + LinkedIn) is Both, even when
+  // one was set by hand. When neither was set it stays unset, and the combined accounts give the guess.
+  if (keep.circle || drop.circle) {
+    const kinds = async (id: number) => (await db.getAllAsync<{ source: string }>('SELECT DISTINCT source FROM sources WHERE person_id = ?', id)).map((r) => r.source);
+    const circle = combineCircles(keep.circle ?? inferCircle(await kinds(keepId), !!keep.stage), drop.circle ?? inferCircle(await kinds(dropId), !!drop.stage));
+    if (circle !== keep.circle) patch.circle = circle;
+  }
   if (drop.closeness > keep.closeness) patch.closeness = drop.closeness;
   if (drop.last_contacted && (!keep.last_contacted || drop.last_contacted > keep.last_contacted)) patch.last_contacted = drop.last_contacted;
   if (keep.follow_up === 'none' && drop.follow_up !== 'none') patch.follow_up = drop.follow_up;

@@ -429,7 +429,8 @@ export function Rank({ kind = 'personal' }: { kind?: Rating }) {
 }
 
 /** Switch between the personal and professional ratings. */
-export function RatingTabs({ kind, to = (r) => RATINGS[r].rankPath }: { kind: Rating; to?: (r: Rating) => string }) {
+/** Personal / Professional switch. With `bothPath` there's a third tab for people who are both. */
+export function RatingTabs({ kind, to = (r) => RATINGS[r].rankPath, bothPath }: { kind: Rating | 'both'; to?: (r: Rating) => string; bothPath?: string }) {
   return (
     <div className="rating-tabs" role="tablist" aria-label="Which rating">
       {(['personal', 'professional'] as const).map((r) => (
@@ -437,6 +438,11 @@ export function RatingTabs({ kind, to = (r) => RATINGS[r].rankPath }: { kind: Ra
           {RATINGS[r].icon} {RATINGS[r].label}
         </NavLink>
       ))}
+      {bothPath && (
+        <NavLink to={bothPath} end role="tab" aria-selected={kind === 'both'} className={`rating-tab${kind === 'both' ? ' active' : ''}`}>
+          🤝 Both
+        </NavLink>
+      )}
     </div>
   );
 }

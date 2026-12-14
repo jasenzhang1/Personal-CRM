@@ -4,7 +4,7 @@ import { Link, useLocation } from 'react-router';
 import { Avatar, Empty, LabelMenu, Modal, PageHead, Pager, PhoneNumber, PhotoIndicator, EditableScore, ScoreBadge, SOURCE_ORDER, SourceIcon, TagChip } from '@/components/ui';
 import { allTags, getPerson, listPeople, updatePerson, type PersonListRow, type PersonStatus } from '@/db/people';
 import { CIRCLES, circleInfo, RATINGS, SOURCE_LABELS, type Circle, type Rating } from '@/lib/constants';
-import { describeScoreInfo } from '@/lib/ranking';
+import { describeScoreInfo, type ScoreInfo } from '@/lib/ranking';
 import { effectiveCircle, inferCircle, inRating } from '@/lib/relationship';
 import { RatingTabs } from './Rank';
 import { cityCode } from '@/lib/cityCode';
@@ -50,7 +50,11 @@ type CircleFilter = 'any' | Circle | 'unset' | 'org';
 
 const PAGE = 50;
 /** cityShown is what you set, else a guess (cityWhy says from what). */
-type Row = PersonListRow & { circleShown: Circle | null; guessed: boolean; cityShown: string | null; cityWhy: string | null; score: number; guess: boolean; why: string; activity: number };
+type Score = { score: number; guess: boolean; why: string; activity: number };
+/** On the Both page, `pro` is the professional rating (the main score is the personal one). */
+type Row = PersonListRow & Score & { circleShown: Circle | null; guessed: boolean; cityShown: string | null; cityWhy: string | null; pro?: Score };
+/** Which list: a rating's own page, or the people who are in both. */
+export type Section = Rating | 'both';
 
 /** How each sortable column sorts. Kept outside the component so the list can sort before columns render. */
 const columnSort: Partial<Record<ColumnKey, (r: Row) => string | number | null>> = {
@@ -244,10 +248,12 @@ function writeView(key: string, v: Partial<View>) {
 
 /**
  * A people list. `section` makes it the Personal or Professional page: only people of that type
- * (Both shows on each), scored with that page's own rating. Archived lists everyone archived.
+ * (Both shows on each), scored with that page's own rating. The Both page lists only people who
+ * are both, with each rating. Archived lists everyone archived.
  */
-export function People({ archived = false, section }: { archived?: boolean; section?: Rating }) {
-  const kind: Rating = section ?? 'personal';
+export function People({ archived = false, section }: { archived?: boolean; section?: Section }) {
+  const kind: Rating = section === 'professional' ? 'professional' : 'personal';
+  const both = section === 'both';
   const R = RATINGS[kind];
   const { db, bump, editing } = useStore();
   const { key: viewKey } = useLocation();
@@ -297,8 +303,13 @@ export function People({ archived = false, section }: { archived?: boolean; sect
 
   const people = useQuery(async () => {
     const list = await listPeople(db, { status: FILTER_STATUS[filter], search, tag: tag || undefined });
-    const mine = section ? list.filter((p) => inRating(effectiveCircle(p.circle, p.sources, !!p.stage), section)) : list;
-    return { list: mine, scores: await loadScores(db, mine, undefined, kind) };
+    const mine = !section
+      ? list
+      : list.filter((p) => {
+          const c = effectiveCircle(p.circle, p.sources, !!p.stage);
+          return section === 'both' ? c === 'both' : inRating(c, section);
+        });
+    return { list: mine, scores: await loadScores(db, mine, undefined, kind), pro: section === 'both' ? await loadScores(db, mine, undefined, 'professional') : null };
   }, [filter, search, tag, section]);
   const tags = useQuery(() => allTags(db), []);
   // Cities for the filter, counting guesses too, so filtering by a city finds everyone shown there.
@@ -427,7 +438,34 @@ export function People({ archived = false, section }: { archived?: boolean; sect
         </span>
       ),
     },
-    score: {
+    score: both ? {
+      label: 'Scores',
+      title: 'Personal (👥) and professional (💼) ratings, 0–10, sorted by their average. Faded = guessed from how much you talk. Click a score to set it yourself, or play Rank.',
+      width: '190px',
+      min: 180,
+      render: (r) => (
+        <span className="both-scores">
+          {(['personal', 'professional'] as const).map((k) => {
+            const s = k === 'personal' ? r : r.pro!;
+            return (
+              <span key={k} className="both-score" title={RATINGS[k].label}>
+                <span aria-hidden>{RATINGS[k].icon}</span>
+                <EditableScore
+                  score={s.score}
+                  title={`${RATINGS[k].label}: ${s.why}`}
+                  guess={s.guess}
+                  onSave={async (n) => {
+                    await setScoreByHand(db, r.id, n, s.activity, k);
+                    bump();
+                  }}
+                />
+              </span>
+            );
+          })}
+        </span>
+      ),
+      sortValue: (r) => (r.score + (r.pro?.score ?? r.score)) / 2,
+    } : {
       label: R.score,
       title: `Your ${R.label.toLowerCase()} rating, 0–10. Faded = guessed from how much you talk. Click a score to set it yourself, or play Rank.`,
       width: '150px',
@@ -498,9 +536,10 @@ export function People({ archived = false, section }: { archived?: boolean; sect
     if (!people) return null;
     const out: Row[] = people.list.map((p) => {
       const guess = inferCircle(p.sources, !!p.stage);
-      const s = people.scores.get(p.id)!;
+      const score = (s: ScoreInfo): Score => ({ score: s.score, guess: !s.placed, why: describeScoreInfo(s), activity: s.activity });
       const place = p.city ? null : guessCity(p);
-      return { ...p, circleShown: p.circle ?? guess, guessed: !p.circle && !!guess, cityShown: p.city || place?.city || null, cityWhy: place?.why ?? null, score: s.score, guess: !s.placed, why: describeScoreInfo(s), activity: s.activity };
+      const pro = people.pro?.get(p.id);
+      return { ...p, circleShown: p.circle ?? guess, guessed: !p.circle && !!guess, cityShown: p.city || place?.city || null, cityWhy: place?.why ?? null, ...score(people.scores.get(p.id)!), ...(pro ? { pro: score(pro) } : {}) };
     });
     const filtered =
       circle === 'any'
@@ -514,7 +553,7 @@ export function People({ archived = false, section }: { archived?: boolean; sect
     }
     const list = platform ? filtered.filter((r) => r.sources.includes(platform)) : filtered;
     // Sort by the chosen column; empty values always go last; ties fall back to name.
-    const value = sortKey === 'name' ? (r: Row) => r.name.toLowerCase() : columnSort[sortKey];
+    const value = sortKey === 'name' ? (r: Row) => r.name.toLowerCase() : sortKey === 'score' && both ? (r: Row) => (r.score + (r.pro?.score ?? r.score)) / 2 : columnSort[sortKey];
     if (value) {
       const sign = sortDir === 'asc' ? 1 : -1;
       list.sort((a, b) => {
@@ -528,7 +567,7 @@ export function People({ archived = false, section }: { archived?: boolean; sect
       });
     }
     return list;
-  }, [people, circle, sortKey, sortDir, city, platform]);
+  }, [people, circle, sortKey, sortDir, city, platform, both]);
 
   // Swipe a row right to delete it, like email (it goes to the Recycle bin), or left to archive it:
   // still in your contacts, just out of the way. Either way a toast offers Undo.
@@ -787,7 +826,7 @@ export function People({ archived = false, section }: { archived?: boolean; sect
   return (
     <div className="page page-wide people-page">
       <PageHead
-        title={archived ? 'Archived' : section ? R.label : 'People'}
+        title={archived ? 'Archived' : both ? 'Personal & professional' : section ? R.label : 'People'}
         sub={
           rows ? (
             <>
@@ -818,7 +857,7 @@ export function People({ archived = false, section }: { archived?: boolean; sect
             ✨ Clean up {needNames.toLocaleString()} {needNames === 1 ? 'name' : 'names'}
           </Link>
         )}
-        {!archived && (
+        {!archived && !both && (
           <Link className="btn secondary desktop-only" to={R.rankPath}>
             🏆 {kind === 'personal' ? 'Rank friends' : 'Rank professional'}
           </Link>
@@ -835,7 +874,13 @@ export function People({ archived = false, section }: { archived?: boolean; sect
           </Link>
         )}
       </PageHead>
-      {section && <RatingTabs kind={section} to={(k) => RATINGS[k].path} />}
+      {section && <RatingTabs kind={section} to={(k) => RATINGS[k].path} bothPath="/both" />}
+      {both && (
+        <p className="small muted">
+          People who are both a friend and a professional contact, with each rating. Merge someone’s LinkedIn with their
+          Instagram or Facebook and they show up here.
+        </p>
+      )}
       <EditControls />
       {!archived && unlinked && unlinked.length > 0 && (
         <section className="card pad row-gap chat-only">
@@ -873,7 +918,9 @@ export function People({ archived = false, section }: { archived?: boolean; sect
         <div className={`filter-row${showFilters ? ' open' : ''}`}>
           <div className="row-gap selects">
             <select className="input" value={circle} onChange={(e) => resetPaging(setCircle)(e.target.value as CircleFilter)} aria-label="Personal or professional">
-              {section ? (
+              {both ? (
+                <option value="any">Everyone here</option>
+              ) : section ? (
                 <>
                   <option value="any">Everyone {section === 'personal' ? 'personal' : 'professional'}</option>
                   <option value="both">Also {section === 'personal' ? 'professional' : 'personal'} (Both)</option>
@@ -1130,7 +1177,8 @@ export function People({ archived = false, section }: { archived?: boolean; sect
                   </span>
                 </span>
                 <span className="pm-score">
-                  <ScoreBadge score={r.score} guess={r.guess} title={r.why} />
+                  <ScoreBadge score={r.score} guess={r.guess} title={r.pro ? `Personal: ${r.why}` : r.why} />
+                  {r.pro && <ScoreBadge score={r.pro.score} guess={r.pro.guess} title={`Professional: ${r.pro.why}`} />}
                 </span>
                 <span
                   className={`pm-city${r.city ? '' : ' guessed-text'}`}

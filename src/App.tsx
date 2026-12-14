@@ -125,6 +125,7 @@ const router = createHashRouter([
       { path: '/', element: <Inbox /> },
       { path: '/personal', element: <People key="personal" section="personal" /> },
       { path: '/professional', element: <People key="professional" section="professional" /> },
+      { path: '/both', element: <People key="both" section="both" /> },
       // Old link: People is now split into Personal and Professional.
       { path: '/people', element: <Navigate to="/personal" replace /> },
       { path: '/archived', element: <People key="archived" archived /> },
